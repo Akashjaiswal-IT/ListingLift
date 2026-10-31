@@ -17,6 +17,11 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/webp",
   "image/heic",
   "image/heif",
+  // The web client converts these to JPEG before upload; kept for old clients / API use
+  // (the worker reads them with sharp, and HEIC through the heic-convert fallback).
+  "image/avif",
+  "image/gif",
+  "image/tiff",
 ]);
 
 export const uploadRouter = router({
@@ -31,7 +36,7 @@ export const uploadRouter = router({
       if (!ALLOWED_MIME_TYPES.has(input.mimeType.toLowerCase())) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Unsupported file type. Please upload JPEG, PNG, WEBP, or HEIC images.",
+          message: "Unsupported file type. Please upload a JPG, PNG, WEBP, HEIC, AVIF, GIF or TIFF photo.",
         });
       }
 
