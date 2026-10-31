@@ -19,6 +19,8 @@ describe("resolveTemplateId", () => {
     expect(resolveTemplateId("minimal-luxury")).toBe("premium-noir");
     expect(resolveTemplateId("diwali-sacred-diya")).toBe("utsav-diwali");
     expect(resolveTemplateId("clean-modern")).toBe("studio-auto");
+    expect(resolveTemplateId("utsav-wedding")).toBe("utsav-diwali");
+    expect(CARD_TEMPLATES_MAP["utsav-wedding"]).toBeUndefined();
   });
 
   it("falls back to the default for unknown or missing ids", () => {
@@ -42,9 +44,9 @@ describe("card-templates mirrors packages/services/card/card-design.ts", () => {
     "utf8"
   );
 
-  it("has the 24 templates, each id present in the source", () => {
-    expect(CARD_TEMPLATES_INFO).toHaveLength(24);
-    expect(new Set(CARD_TEMPLATES_INFO.map((t) => t.id)).size).toBe(24);
+  it("has the 23 templates, each id present in the source", () => {
+    expect(CARD_TEMPLATES_INFO).toHaveLength(23);
+    expect(new Set(CARD_TEMPLATES_INFO.map((t) => t.id)).size).toBe(23);
     for (const { id, layout } of CARD_TEMPLATES_INFO) {
       // Palette and festival templates are generated as `${layout}-${key}` from a record key.
       const key = id.slice(layout.length + 1);

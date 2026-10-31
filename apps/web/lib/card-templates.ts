@@ -46,7 +46,6 @@ export const CARD_TEMPLATES_INFO: CardTemplateInfo[] = [
   tpl("utsav-pongal", "utsav", "festive", "Pongal", "पोंगल"),
   tpl("utsav-rakhi", "utsav", "festive", "Raksha Bandhan", "रक्षाबंधन"),
   tpl("utsav-christmas", "utsav", "festive", "Christmas", "क्रिसमस"),
-  tpl("utsav-wedding", "utsav", "festive", "Wedding Season", "शादी सीज़न"),
 ];
 
 export const CARD_TEMPLATES_MAP: Record<TemplateId, CardTemplateInfo> = Object.fromEntries(
@@ -92,6 +91,8 @@ export const LEGACY_TEMPLATE_MAP: Record<string, string> = {
   "diwali-laxmi-puja": "utsav-diwali",
   "diwali-bhai-dooj": "utsav-diwali",
   "diwali-patakha-celebration": "utsav-diwali",
+  // Retired Nov 2026: maroon-and-gold wedding card → the closest festive design.
+  "utsav-wedding": "utsav-diwali",
 };
 
 /** Maps any stored template ID (current, retired or unknown) to a current one, like resolveTemplate() on the server. */

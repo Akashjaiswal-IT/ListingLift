@@ -11,11 +11,15 @@ import {
 } from "../card/card-design";
 
 describe("card templates", () => {
-  it("has 24 unique templates across the four layouts", () => {
+  it("has 23 unique templates across the four layouts", () => {
     const ids = CARD_TEMPLATES.map((t) => t.id);
-    expect(ids).toHaveLength(24);
-    expect(new Set(ids).size).toBe(24);
+    expect(ids).toHaveLength(23);
+    expect(new Set(ids).size).toBe(23);
     expect(new Set(CARD_TEMPLATES.map((t) => t.layout))).toEqual(new Set(["studio", "bold", "premium", "utsav"]));
+  });
+
+  it("no longer offers the wedding template", () => {
+    expect(CARD_TEMPLATES.some((t) => t.id === "utsav-wedding")).toBe(false);
   });
 
   it("covers every festival with its own template", () => {
@@ -26,12 +30,14 @@ describe("card templates", () => {
     expect(resolveTemplate("bold-peacock").id).toBe("bold-peacock");
     expect(resolveTemplate("diwali-sacred-diya").id).toBe("utsav-diwali");
     expect(resolveTemplate("minimal-luxury").id).toBe("premium-noir");
+    // The retired wedding card still resolves (and so still regenerates) for old listings.
+    expect(resolveTemplate("utsav-wedding").id).toBe("utsav-diwali");
     expect(resolveTemplate("does-not-exist").id).toBe(DEFAULT_TEMPLATE_ID);
     expect(resolveTemplate(undefined).id).toBe(DEFAULT_TEMPLATE_ID);
   });
 
   it("maps every retired template to a template that exists", () => {
-    expect(Object.keys(LEGACY_TEMPLATE_MAP)).toHaveLength(35);
+    expect(Object.keys(LEGACY_TEMPLATE_MAP)).toHaveLength(36);
     for (const target of Object.values(LEGACY_TEMPLATE_MAP)) {
       expect(CARD_TEMPLATES.some((t) => t.id === target)).toBe(true);
     }

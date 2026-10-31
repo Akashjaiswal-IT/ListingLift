@@ -54,6 +54,13 @@ export type FestivalId =
   | "christmas"
   | "wedding";
 
+/**
+ * Festivals offered in the card picker. "wedding" (utsav-wedding) was retired in
+ * Nov 2026: it stays in FestivalId only because card-motifs.ts still keys an
+ * emblem by it; stored "utsav-wedding" ids resolve via the legacy map below.
+ */
+export type ActiveFestivalId = Exclude<FestivalId, "wedding">;
+
 export interface Festival {
   name: { en: string; hi: string };
   greeting: { en: string; hi: string };
@@ -71,7 +78,7 @@ export interface Festival {
 
 // One motif per festival, drawn in card-motifs.ts. Light and dark fields are mixed on purpose,
 // and the set spans regions (Durga Puja, Onam, Pongal, Eid, Christmas), not only North India.
-export const FESTIVALS: Record<FestivalId, Festival> = {
+export const FESTIVALS: Record<ActiveFestivalId, Festival> = {
   diwali: { name: { en: "Diwali", hi: "दीपावली" }, greeting: { en: "Happy Diwali", hi: "शुभ दीपावली" }, field: "#3A0E12", ink: "#FBEFD9", muted: "#D9BFA0", accent: "#E8B04B", onAccent: "#2E0A0D", dark: true },
   dussehra: { name: { en: "Dussehra", hi: "दशहरा" }, greeting: { en: "Happy Dussehra", hi: "शुभ दशहरा" }, field: "#4A1B08", ink: "#FBEBD7", muted: "#DCB794", accent: "#F2A541", onAccent: "#3A1406", dark: true },
   navratri: { name: { en: "Navratri", hi: "नवरात्रि" }, greeting: { en: "Happy Navratri", hi: "शुभ नवरात्रि" }, field: "#4B0F52", ink: "#FBEAF6", muted: "#D9B3D4", accent: "#F4B63F", onAccent: "#3A0B40", dark: true },
@@ -82,7 +89,6 @@ export const FESTIVALS: Record<FestivalId, Festival> = {
   pongal: { name: { en: "Pongal", hi: "पोंगल" }, greeting: { en: "Happy Pongal", hi: "पोंगल की शुभकामनाएं" }, field: "#FFF4D8", ink: "#2B2008", muted: "#7C6A3E", accent: "#C2541E", onAccent: "#FFFFFF", dark: false },
   rakhi: { name: { en: "Raksha Bandhan", hi: "रक्षाबंधन" }, greeting: { en: "Happy Raksha Bandhan", hi: "रक्षाबंधन की शुभकामनाएं" }, field: "#FCECEF", ink: "#2C1218", muted: "#7E5E66", accent: "#C2185B", onAccent: "#FFFFFF", dark: false },
   christmas: { name: { en: "Christmas", hi: "क्रिसमस" }, greeting: { en: "Merry Christmas", hi: "मेरी क्रिसमस" }, field: "#12382A", ink: "#F3F1E8", muted: "#B8C7B8", accent: "#D9A441", onAccent: "#0E2B20", dark: true },
-  wedding: { name: { en: "Wedding Season", hi: "शादी सीज़न" }, greeting: { en: "Wedding Season Special", hi: "शादी सीज़न स्पेशल" }, field: "#5C0E18", ink: "#FBECDD", muted: "#DDB9A6", accent: "#E2B35C", onAccent: "#3E0910", dark: true },
 };
 
 export type CardGroup = "everyday" | "offers" | "premium" | "festive";
@@ -95,7 +101,7 @@ export interface CardTemplate {
   /** "auto" picks a palette that contrasts with the product's own colour. */
   palette?: PaletteId | "auto";
   premiumTone?: PremiumTone;
-  festival?: FestivalId;
+  festival?: ActiveFestivalId;
 }
 
 const PALETTE_NAMES: Record<PaletteId, { en: string; hi: string }> = {
@@ -126,7 +132,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
   })),
   { id: "premium-noir", layout: "premium", group: "premium", premiumTone: "noir", name: { en: "Premium · Noir", hi: "प्रीमियम · नॉयर" } },
   { id: "premium-ivory", layout: "premium", group: "premium", premiumTone: "ivory", name: { en: "Premium · Ivory", hi: "प्रीमियम · आइवरी" } },
-  ...(Object.keys(FESTIVALS) as FestivalId[]).map((f): CardTemplate => ({
+  ...(Object.keys(FESTIVALS) as ActiveFestivalId[]).map((f): CardTemplate => ({
     id: `utsav-${f}`,
     layout: "utsav",
     group: "festive",
@@ -174,6 +180,8 @@ export const LEGACY_TEMPLATE_MAP: Record<string, string> = {
   "diwali-laxmi-puja": "utsav-diwali",
   "diwali-bhai-dooj": "utsav-diwali",
   "diwali-patakha-celebration": "utsav-diwali",
+  // Retired Nov 2026: maroon-and-gold wedding card → the closest festive design.
+  "utsav-wedding": "utsav-diwali",
 };
 
 const TEMPLATE_BY_ID = new Map(CARD_TEMPLATES.map((t) => [t.id, t]));

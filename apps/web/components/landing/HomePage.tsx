@@ -28,44 +28,44 @@ import { ExamplesGallery } from "~/components/landing/ExamplesGallery";
 import { LANDING_PACKS } from "~/lib/credit-packs";
 import { copyToClipboard } from "~/lib/clipboard";
 
-// Demo photos in /public/images/demo-*.webp come from Unsplash (free to use under the Unsplash License):
-// - demo-watch-white:           https://unsplash.com/photos/black-smart-watch-with-white-background-O43D6CYzxqM
-// - demo-watch-white-band:      https://unsplash.com/photos/white-and-black-digital-watch-h1MnFsRI-_I
-// - demo-headphones-lifestyle:  https://unsplash.com/photos/white-beats-by-dr-dre-wireless-headphones-bE3_aFt85Y8
-// - demo-headphones:            https://unsplash.com/photos/black-wireless-headphones-on-white-table-lUMj2Zv5HUE
-// - demo-leather-bag:           https://unsplash.com/photos/a-brown-leather-handbag-on-a-white-background-zxPo13geJ5U
-
 type KitTab = "whatsapp" | "meesho" | "instagram";
 const KIT_TABS: KitTab[] = ["whatsapp", "meesho", "instagram"];
 
-// Demo copy for the "Your Listing Kit" tabs. Same product and prices (₹1,299 / ₹2,499) on every tab.
+// Demo copy for the "Your Listing Kit" tabs: the owner's real trolley-bag listing
+// (card image + generated copy). Same product and prices (₹1,599 / ₹2,999) on every tab.
+// The discount is 46.7%, which normalizePricing rounds to 47%.
+const KIT_DEMO_IMAGE = "/images/demo-trolley-card.webp";
+const KIT_DEMO_ALT = {
+  en: "WhatsApp card made by Peshkar AI: dark green American Tourister fabric trolley bag, ₹1,599",
+  hi: "Peshkar AI से बना व्हाट्सएप कार्ड: डार्क ग्रीन American Tourister फ़ैब्रिक ट्रॉली बैग, ₹1,599",
+};
 const KIT_DEMO = {
   whatsapp: {
     cardLabel: { en: "WhatsApp Card", hi: "व्हाट्सएप कार्ड" },
     copyLabel: { en: "WhatsApp Caption", hi: "व्हाट्सएप कैप्शन" },
     caption: {
-      en: "✨ New Arrival: Premium Smartwatch 🔥\nUpgrade your style today!\n✅ Water Resistant\n✅ 7 Day Battery\n✅ Heart Rate Monitor\n*Price:* ₹1,299 only\n*Free Shipping* across India 🇮🇳\nTo order, reply with your address.",
-      hi: "✨ नया कलेक्शन: प्रीमियम स्मार्टवॉच 🔥\nआज ही अपना स्टाइल अपग्रेड करें!\n✅ वाटर रेसिस्टेंट\n✅ 7 दिन की बैटरी\n✅ हार्ट रेट मॉनिटर\n*ऑफ़र प्राइस:* ₹1,299 मात्र\n*मुफ़्त शिपिंग* पूरे भारत में 🇮🇳\nऑर्डर करने के लिए अपना पता भेजें।",
+      en: "Trolley Bag with smooth 4 wheels and telescopic handle\nEasy to carry and durable fabric design\nFront zip pocket for essentials\nPerfect for travel and daily use\n💰 *Price:* ₹1,599 ~₹2,999~ (47% OFF)",
+      hi: "स्मूद 4 पहियों और टेलीस्कोपिक हैंडल वाला ट्रॉली बैग\nले जाने में आसान, मज़बूत फ़ैब्रिक डिज़ाइन\nज़रूरी सामान के लिए आगे ज़िप वाली पॉकेट\nसफ़र और रोज़ के इस्तेमाल के लिए बढ़िया\n💰 *कीमत:* ₹1,599 ~₹2,999~ (47% छूट)",
     },
   },
   meesho: {
     cardLabel: { en: "Meesho Listing Preview", hi: "मीशो लिस्टिंग प्रीव्यू" },
     copyLabel: { en: "Meesho Catalog", hi: "मीशो कैटलॉग" },
-    productTitle: { en: "Premium White Smartwatch", hi: "प्रीमियम व्हाइट स्मार्टवॉच" },
+    productTitle: {
+      en: "Trolley Bag with Telescopic Handle and 4 Wheels",
+      hi: "टेलीस्कोपिक हैंडल और 4 पहियों वाला ट्रॉली बैग",
+    },
     delivery: { en: "Free Delivery · Cash on Delivery", hi: "मुफ़्त डिलीवरी · कैश ऑन डिलीवरी" },
     cta: { en: "Add to Cart", hi: "कार्ट में जोड़ें" },
     catalogTitle: {
-      en: "Premium Bluetooth Smartwatch for Men & Women - White Silicone Strap",
-      hi: "पुरुषों और महिलाओं के लिए प्रीमियम ब्लूटूथ स्मार्टवॉच - व्हाइट सिलिकॉन स्ट्रैप",
+      en: "American Tourister Trolley Bag Fabric Dark Green with Telescopic Handle",
+      hi: "American Tourister ट्रॉली बैग, फ़ैब्रिक, डार्क ग्रीन, टेलीस्कोपिक हैंडल के साथ",
     },
-    category: { en: "Smart Watches", hi: "स्मार्ट वॉच" },
-    specs: [
-      { label: { en: "Material", hi: "मटेरियल" }, value: { en: "Aluminium alloy case, soft silicone strap", hi: "एल्यूमीनियम अलॉय केस, सॉफ्ट सिलिकॉन स्ट्रैप" } },
-      { label: { en: "Display", hi: "डिस्प्ले" }, value: { en: "1.9\" HD always-on touch display", hi: "1.9\" HD ऑलवेज-ऑन टच डिस्प्ले" } },
-      { label: { en: "Battery", hi: "बैटरी" }, value: { en: "Up to 7 days with fast charge", hi: "फास्ट चार्ज के साथ 7 दिन तक" } },
-      { label: { en: "Features", hi: "फ़ीचर्स" }, value: { en: "Heart rate monitor, water resistant, sports modes", hi: "हार्ट रेट मॉनिटर, वाटर रेसिस्टेंट, स्पोर्ट्स मोड्स" } },
-      { label: { en: "Country of Origin", hi: "मूल देश" }, value: { en: "India", hi: "भारत" } },
-    ],
+    category: { en: "Bags, Wallets & Belts > Travel Bags", hi: "बैग, वॉलेट और बेल्ट > ट्रैवल बैग" },
+    description: {
+      en: "This trolley bag features a durable fabric construction in dark green with light green trim and diagonal stripes. It includes a silver telescopic handle, a front zippered pocket, a top carry handle, and four wheels for easy mobility.",
+      hi: "यह ट्रॉली बैग डार्क ग्रीन रंग के मज़बूत फ़ैब्रिक से बना है, जिस पर लाइट ग्रीन ट्रिम और तिरछी धारियां हैं। इसमें सिल्वर टेलीस्कोपिक हैंडल, आगे ज़िप वाली पॉकेट, ऊपर पकड़ने का हैंडल और आसानी से चलाने के लिए चार पहिए हैं।",
+    },
   },
   instagram: {
     cardLabel: { en: "Instagram Post", hi: "इंस्टाग्राम पोस्ट" },
@@ -73,10 +73,38 @@ const KIT_DEMO = {
     handle: "@yourstore",
     likes: { en: "1,204 likes", hi: "1,204 लाइक्स" },
     caption: {
-      en: "Meet your new everyday companion ✨\nClean white design, 7-day battery and all-day health tracking.\nTap the link in bio to order. Cash on Delivery available!",
-      hi: "मिलिए अपने नए रोज़ के साथी से ✨\nक्लीन व्हाइट डिज़ाइन, 7 दिन की बैटरी और पूरे दिन हेल्थ ट्रैकिंग।\nऑर्डर करने के लिए बायो में दिया लिंक टैप करें। कैश ऑन डिलीवरी उपलब्ध!",
+      en: "Trolley Bag with telescopic handle and 4 wheels\nMove easily with sturdy fabric and smooth rolling wheels\nFront zip pocket keeps essentials close",
+      hi: "टेलीस्कोपिक हैंडल और 4 पहियों वाला ट्रॉली बैग\nमज़बूत फ़ैब्रिक और स्मूद पहियों के साथ आसानी से चलें\nआगे की ज़िप पॉकेट ज़रूरी सामान पास रखती है",
     },
-    hashtags: "#smartwatch #whitesmartwatch #fitnesstracker #onlineshoppingindia #styleupgrade #newarrival",
+    hashtags: "#TrolleyBag #TravelLuggage #WheeledBag #AmericanTourister #TravelEssentials",
+  },
+  details: {
+    title: {
+      en: "American Tourister Trolley Bag Fabric Dark Green with Telescopic Handle",
+      hi: "American Tourister ट्रॉली बैग, फ़ैब्रिक, डार्क ग्रीन, टेलीस्कोपिक हैंडल के साथ",
+    },
+    seoDescription: {
+      en: "Fabric trolley bag in dark green with light green trim, telescopic handle, front zip pocket, and 4 wheels for easy mobility.",
+      hi: "लाइट ग्रीन ट्रिम वाला डार्क ग्रीन फ़ैब्रिक ट्रॉली बैग, टेलीस्कोपिक हैंडल, आगे ज़िप पॉकेट और आसानी से चलाने के लिए 4 पहिए।",
+    },
+    features: [
+      {
+        en: "Smooth rolling 4 wheels for effortless transportation",
+        hi: "बिना मेहनत ले जाने के लिए स्मूद चलने वाले 4 पहिए",
+      },
+      {
+        en: "Telescopic silver handle extends for comfortable pulling",
+        hi: "आराम से खींचने के लिए बढ़ने वाला सिल्वर टेलीस्कोपिक हैंडल",
+      },
+      {
+        en: "Front pocket with zipper for quick access to essentials",
+        hi: "ज़रूरी सामान जल्दी निकालने के लिए आगे ज़िप वाली पॉकेट",
+      },
+      {
+        en: "Durable fabric body with contrasting light green trim and stripes",
+        hi: "कंट्रास्ट लाइट ग्रीन ट्रिम और धारियों वाली मज़बूत फ़ैब्रिक बॉडी",
+      },
+    ],
   },
 };
 
@@ -88,7 +116,7 @@ function getKitCopyText(tab: KitTab, lang: "en" | "hi"): string {
       m.catalogTitle[lang],
       `${lang === "hi" ? "कैटेगरी" : "Category"}: ${m.category[lang]}`,
       "",
-      ...m.specs.map((spec) => `${spec.label[lang]}: ${spec.value[lang]}`),
+      m.description[lang],
     ].join("\n");
   }
   if (tab === "instagram") {
@@ -222,27 +250,18 @@ export function HomePage() {
 
                     {tab === "whatsapp" && (
                       <div className="flex-1 flex flex-col rounded-xl overflow-hidden bg-white border border-stone-200 p-4 space-y-3 text-stone-900">
-                        <div className="aspect-square rounded-lg bg-stone-50 flex items-center justify-center p-2">
+                        {/* The real 9:16 card already shows the title and price, so it is
+                            shown whole (never cropped) instead of repeating them below. */}
+                        <div className="mx-auto w-full max-w-[280px] aspect-[9/16] overflow-hidden rounded-lg bg-stone-50">
                           <img
-                            src="/images/demo-watch-white-band.webp"
-                            alt="White smartwatch with a white strap on a light background"
-                            className="w-full h-full object-cover rounded-md"
+                            src={KIT_DEMO_IMAGE}
+                            alt={KIT_DEMO_ALT[isHi ? "hi" : "en"]}
+                            width={1080}
+                            height={1920}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-contain"
                           />
-                        </div>
-                        <div>
-                          <h4 className="font-bold text-xs text-stone-900">
-                            {isHi ? "प्रीमियम व्हाइट स्मार्टवॉच" : "Premium White Smartwatch"}
-                          </h4>
-                          <div className="flex items-baseline gap-2 mt-1">
-                            <span className="text-sm font-black text-stone-900">₹1,299</span>
-                            <span className="text-[10px] text-stone-400 line-through">₹2,499</span>
-                            <Badge className="bg-emerald-100 text-emerald-800 text-[8px] font-bold px-1.5 py-0 border-none">
-                              48% OFF
-                            </Badge>
-                          </div>
-                          <span className="text-[10px] text-success font-semibold block mt-1">
-                            {isHi ? "मुफ़्त शिपिंग | COD उपलब्ध" : "Free Shipping | COD Available"}
-                          </span>
                         </div>
                         <Button size="sm" className="w-full mt-auto bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-xs h-8">
                           <MessageCircle className="h-3.5 w-3.5 mr-1" />
@@ -253,30 +272,34 @@ export function HomePage() {
 
                     {tab === "meesho" && (
                       <div className="flex-1 flex flex-col rounded-xl overflow-hidden bg-white border border-stone-200 p-4 space-y-3 text-stone-900">
-                        <div className="aspect-square rounded-lg bg-stone-50 flex items-center justify-center p-2">
+                        <div className="mx-auto w-full max-w-[280px] aspect-[9/16] overflow-hidden rounded-lg bg-stone-50">
                           <img
-                            src="/images/demo-watch-white-band.webp"
-                            alt="White smartwatch with a white strap on a light background"
-                            className="w-full h-full object-cover rounded-md"
+                            src={KIT_DEMO_IMAGE}
+                            alt={KIT_DEMO_ALT[isHi ? "hi" : "en"]}
+                            width={1080}
+                            height={1920}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-contain"
                           />
                         </div>
                         <div>
                           <h4 className="font-bold text-xs text-stone-900">{KIT_DEMO.meesho.productTitle[isHi ? "hi" : "en"]}</h4>
                           <div className="flex items-baseline gap-2 mt-1">
-                            <span className="text-sm font-black text-stone-900">₹1,299</span>
-                            <span className="text-[10px] text-stone-400 line-through">₹2,499</span>
-                            <span className="text-[10px] font-bold text-success">48% {isHi ? "छूट" : "off"}</span>
+                            <span className="text-sm font-black text-stone-900">₹1,599</span>
+                            <span className="text-[10px] text-stone-400 line-through">₹2,999</span>
+                            <span className="text-[10px] font-bold text-success">47% {isHi ? "छूट" : "off"}</span>
                           </div>
                           <span className="text-[10px] text-stone-600 font-medium block mt-1">
                             {KIT_DEMO.meesho.delivery[isHi ? "hi" : "en"]}
                           </span>
                         </div>
-                        <Link href="/app/generate" className="block mt-auto">
-                          <Button size="sm" className="w-full bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs h-8">
+                        <Button asChild size="sm" className="w-full mt-auto bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs h-8">
+                          <Link href="/app/generate">
                             <ShoppingBag className="h-3.5 w-3.5 mr-1" />
                             {KIT_DEMO.meesho.cta[isHi ? "hi" : "en"]}
-                          </Button>
-                        </Link>
+                          </Link>
+                        </Button>
                       </div>
                     )}
 
@@ -290,11 +313,15 @@ export function HomePage() {
                           </div>
                           <span className="text-xs font-bold">{KIT_DEMO.instagram.handle}</span>
                         </div>
-                        <div className="aspect-square bg-stone-50">
+                        <div className="mx-auto w-full max-w-[280px] aspect-[9/16] bg-stone-50">
                           <img
-                            src="/images/demo-watch-white-band.webp"
-                            alt="White smartwatch with a white strap on a light background"
-                            className="w-full h-full object-cover"
+                            src={KIT_DEMO_IMAGE}
+                            alt={KIT_DEMO_ALT[isHi ? "hi" : "en"]}
+                            width={1080}
+                            height={1920}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-contain"
                           />
                         </div>
                         <div className="flex items-center gap-3 px-3 pt-2.5">
@@ -371,13 +398,7 @@ export function HomePage() {
                           <span className="text-[10px] font-bold uppercase text-muted-foreground block">
                             {isHi ? "विवरण" : "Description"}
                           </span>
-                          <ul className="mt-1 space-y-1 text-muted-foreground">
-                            {KIT_DEMO.meesho.specs.map((spec) => (
-                              <li key={spec.label.en}>
-                                <span className="font-semibold text-foreground">{spec.label[lang]}:</span> {spec.value[lang]}
-                              </li>
-                            ))}
-                          </ul>
+                          <p className="mt-1 text-muted-foreground">{KIT_DEMO.meesho.description[lang]}</p>
                         </div>
                       </div>
                     )}
@@ -405,10 +426,17 @@ export function HomePage() {
                 {t.sections.aiGeneratedTitle}
               </span>
               <div className="p-3 rounded-lg bg-stone-900 border border-stone-800 text-xs font-semibold text-white">
-                {isHi
-                  ? "प्रीमियम ब्लूटूथ स्मार्टवॉच - सीरीज़ 7 कम्पैटिबल"
-                  : "Premium Bluetooth Smartwatch - Series 7 Compatible"}
+                {KIT_DEMO.details.title[isHi ? "hi" : "en"]}
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-[10px] text-stone-400 block uppercase">
+                {isHi ? "एसईओ विवरण" : "SEO description"}
+              </span>
+              <p className="text-xs text-stone-300 leading-relaxed">
+                {KIT_DEMO.details.seoDescription[isHi ? "hi" : "en"]}
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -416,18 +444,12 @@ export function HomePage() {
                 {t.sections.keyFeatures}
               </span>
               <ul className="space-y-1.5 text-xs text-stone-300">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                  {isHi ? "हाई रेजोल्यूशन ऑलवेज-ऑन रेटिना डिस्प्ले" : "High Resolution Always-On Retina Display"}
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                  {isHi ? "मल्टीपल स्पोर्ट्स और फिटनेस ट्रैकिंग मोड्स" : "Multiple Sports & Fitness Tracking Modes"}
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                  {isHi ? "फास्ट चार्ज के साथ 7-दिन की लॉन्ग-लास्टिंग बैटरी" : "Long-Lasting 7-Day Battery with Fast Charge"}
-                </li>
+                {KIT_DEMO.details.features.map((feature) => (
+                  <li key={feature.en} className="flex items-start gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 text-success shrink-0" aria-hidden="true" />
+                    {feature[isHi ? "hi" : "en"]}
+                  </li>
+                ))}
               </ul>
             </div>
 

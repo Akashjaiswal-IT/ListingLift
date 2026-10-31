@@ -14,7 +14,9 @@ import {
 } from "../image/listing-export.service";
 
 const PUBLIC = path.resolve(__dirname, "../../../apps/web/public");
-const asset = (p: string) => readFileSync(path.join(PUBLIC, p));
+// "fixtures/..." = real Gemini outputs kept only for tests (no longer shown on the landing page).
+const asset = (p: string) =>
+  readFileSync(p.startsWith("fixtures/") ? path.join(__dirname, p) : path.join(PUBLIC, p));
 
 const STUDIO_WHITE = asset("hero/studio-white.webp");
 const STUDIO_PODIUM = asset("hero/studio-podium.webp");
@@ -523,11 +525,11 @@ describe("checkShotQuality", () => {
     "hero/studio-white.webp",
     "hero/studio-podium.webp",
     "images/hero-after.jpg",
-    "images/demo-headphones.webp",
-    "images/demo-headphones-lifestyle.webp",
-    "images/demo-leather-bag.webp",
-    "images/demo-watch-white.webp",
-    "images/demo-watch-white-band.webp",
+    "fixtures/real-gemini/demo-headphones.webp",
+    "fixtures/real-gemini/demo-headphones-lifestyle.webp",
+    "fixtures/real-gemini/demo-leather-bag.webp",
+    "fixtures/real-gemini/demo-watch-white.webp",
+    "fixtures/real-gemini/demo-watch-white-band.webp",
   ])("does not call real Gemini output %s blurry", async (file) => {
     const problems = await checkShotQuality({ ...base, generated: asset(file), variation: "lifestyle" });
     expect(problems).toEqual([]);
