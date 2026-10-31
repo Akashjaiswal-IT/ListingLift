@@ -5,6 +5,7 @@ import { ListingObject } from "@repo/database";
 import {
   getPresignedDownloadUrl,
   pickCardSourceImage,
+  findActiveGeneratedImage,
   runAssetJob,
   AssetJobTimeoutError,
 } from "@repo/services";
@@ -13,7 +14,14 @@ import { enforceRateLimit } from "../../rate-limit";
 
 export const cardRouter = router({
   regenerateCards: protectedProcedure
-    .input(z.object({ listingObjectId: z.string(), templateId: z.string().optional() }))
+    .input(
+      z.object({
+        listingObjectId: z.string(),
+        templateId: z.string().optional(),
+        /** Generated image to make the cards from (remembered on the listing as cardSourceImageId). */
+        sourceImageId: z.string().min(1).max(64).optional(),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
       // Cheap checks here; the rendering itself (sharp + Pango, CPU-heavy) runs in the worker
       const listing = await ListingObject.findOne({
@@ -23,6 +31,16 @@ export const cardRouter = router({
 
       if (!listing) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Listing not found" });
+      }
+
+      if (input.sourceImageId) {
+        // Same rule the worker applies (shared helper), so the API never accepts a pick it then ignores.
+        if (!findActiveGeneratedImage({ generatedImages: listing.generatedImages ?? [] }, input.sourceImageId)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "That image can't be used for cards anymore. Please refresh and pick another one.",
+          });
+        }
       }
 
       await enforceRateLimit(ctx.user._id, "regenerate_cards", "card regeneration");
@@ -39,6 +57,7 @@ export const cardRouter = router({
           listingObjectId: String(listing._id),
           userId: String(ctx.user._id),
           ...(input.templateId ? { templateId: input.templateId } : {}),
+          ...(input.sourceImageId ? { sourceImageId: input.sourceImageId } : {}),
         });
         return {
           whatsappCard: cards.whatsappCard,

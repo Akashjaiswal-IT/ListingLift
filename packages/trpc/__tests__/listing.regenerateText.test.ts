@@ -16,6 +16,8 @@ vi.mock("@repo/database", () => ({
 vi.mock("@repo/services", () => ({
   deleteObjectFromR2: vi.fn(),
   generateListingText: (...args: unknown[]) => generateListingText(...args),
+  readCategoryDetails: () => ({ category: "general" }),
+  categoryCopyFacts: () => [],
   getPresignedDownloadUrl: vi.fn(),
   getPublicUrlForS3Key: vi.fn(),
   hasPublicAssetBase: vi.fn().mockReturnValue(false),

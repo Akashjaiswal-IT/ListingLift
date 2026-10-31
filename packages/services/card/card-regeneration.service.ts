@@ -9,6 +9,11 @@ export interface RegenerateCardsParams {
   userId: string;
   /** New template to render (and remember on the listing). Omitted = keep the listing's template. */
   templateId?: string;
+  /**
+   * Generated image (its _id) the seller picked to make the cards from. Validated by the API
+   * (belongs to the listing, active version) and remembered on the listing as cardSourceImageId.
+   */
+  sourceImageId?: string;
 }
 
 export interface RegeneratedCard {
@@ -24,14 +29,30 @@ export interface RegeneratedCards {
   instagramStory: RegeneratedCard;
 }
 
-type CardSourceListing = Pick<IListingObject, "generatedImages" | "originalImages">;
+type CardSourceListing = Pick<IListingObject, "generatedImages" | "originalImages"> & {
+  cardSourceImageId?: unknown;
+};
+
+/** The active (latest-version) generated image with this id, if any. */
+export function findActiveGeneratedImage(
+  listing: Pick<IListingObject, "generatedImages">,
+  imageId: unknown
+): IListingObject["generatedImages"][number] | undefined {
+  if (imageId === undefined || imageId === null || imageId === "") return undefined;
+  const wanted = String(imageId);
+  return listing.generatedImages.find(
+    (img) => img.isLatest !== false && img._id != null && String(img._id) === wanted
+  );
+}
 
 /**
- * The photo cards are rendered from: the pure-white-background studio shot (cleanest cutout),
- * then any active generated image, then the original photo. Undefined when there is none.
+ * The photo cards are rendered from: the image the seller picked (cardSourceImageId, while it
+ * is still an active generated image), else the pure-white-background studio shot (cleanest
+ * cutout), then any active generated image, then the original photo. Undefined when there is none.
  */
 export function pickCardSourceImage(listing: CardSourceListing): { s3Key: string } | undefined {
   return (
+    findActiveGeneratedImage(listing, listing.cardSourceImageId) ||
     listing.generatedImages.find(
       (img) => img.isLatest !== false && img.variationType === "studio_white"
     ) ||
@@ -51,7 +72,10 @@ export async function regenerateListingCards(params: RegenerateCardsParams): Pro
     throw new Error("Listing not found");
   }
 
-  const primaryImage = pickCardSourceImage(listing);
+  // An explicit pick wins for this render (the API already validated it; re-check here since the
+  // listing may have changed while the job was queued, and fall back quietly if so).
+  const picked = params.sourceImageId ? findActiveGeneratedImage(listing, params.sourceImageId) : undefined;
+  const primaryImage = picked || pickCardSourceImage(listing);
   if (!primaryImage) {
     throw new Error("No product photo available to generate cards");
   }
@@ -114,6 +138,7 @@ export async function regenerateListingCards(params: RegenerateCardsParams): Pro
       $set: {
         ...result,
         ...(params.templateId ? { templateId: params.templateId } : {}),
+        ...(picked ? { cardSourceImageId: picked._id } : {}),
       },
     }
   );

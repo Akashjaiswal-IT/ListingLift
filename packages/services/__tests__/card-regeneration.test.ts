@@ -63,6 +63,29 @@ describe("pickCardSourceImage", () => {
   });
 });
 
+describe("pickCardSourceImage with a seller-picked source", () => {
+  const images = [
+    { _id: "img-life", s3Key: "g/life.jpg", isLatest: true, variationType: "lifestyle" },
+    { _id: "img-white", s3Key: "g/white.jpg", isLatest: true, variationType: "studio_white" },
+    { _id: "img-old", s3Key: "g/old.jpg", isLatest: false, variationType: "studio_premium" },
+  ];
+
+  it("prefers cardSourceImageId when it points to an active generated image", () => {
+    expect(pickCardSourceImage(makeListing({ generatedImages: images, cardSourceImageId: "img-life" }) as any)?.s3Key).toBe(
+      "g/life.jpg"
+    );
+  });
+
+  it("ignores a stale (re-edited) or unknown pick and falls back to the white shot", () => {
+    expect(pickCardSourceImage(makeListing({ generatedImages: images, cardSourceImageId: "img-old" }) as any)?.s3Key).toBe(
+      "g/white.jpg"
+    );
+    expect(pickCardSourceImage(makeListing({ generatedImages: images, cardSourceImageId: "nope" }) as any)?.s3Key).toBe(
+      "g/white.jpg"
+    );
+  });
+});
+
 describe("regenerateListingCards", () => {
   beforeEach(() => {
     findOne.mockReset();
@@ -175,6 +198,42 @@ describe("regenerateListingCards", () => {
     );
     expect(findOne).toHaveBeenCalledWith({ _id: "list1", userId: "user2" });
     expect(renderSocialCards).not.toHaveBeenCalled();
+  });
+
+  it("renders from the picked image and remembers it in the same atomic update", async () => {
+    findOne.mockResolvedValue(
+      makeListing({
+        generatedImages: [
+          { _id: "img-life", s3Key: "generated/list1/lifestyle.jpg", isLatest: true, variationType: "lifestyle" },
+          { _id: "img-white", s3Key: "generated/list1/studio_1.jpg", isLatest: true, variationType: "studio_white" },
+        ],
+      })
+    );
+
+    await regenerateListingCards({ listingObjectId: "list1", userId: "user1", sourceImageId: "img-life" });
+
+    expect(fetchBufferFromR2).toHaveBeenCalledWith("generated/list1/lifestyle.jpg");
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    const [, update] = updateOne.mock.calls[0]!;
+    expect(update.$set.cardSourceImageId).toBe("img-life");
+    expect(update.$set.whatsappCard).toBeDefined();
+  });
+
+  it("falls back (and stores nothing) when the picked image is no longer active", async () => {
+    findOne.mockResolvedValue(
+      makeListing({
+        generatedImages: [
+          { _id: "img-life", s3Key: "generated/list1/lifestyle.jpg", isLatest: false, variationType: "lifestyle" },
+          { _id: "img-white", s3Key: "generated/list1/studio_1.jpg", isLatest: true, variationType: "studio_white" },
+        ],
+      })
+    );
+
+    await regenerateListingCards({ listingObjectId: "list1", userId: "user1", sourceImageId: "img-life" });
+
+    expect(fetchBufferFromR2).toHaveBeenCalledWith("generated/list1/studio_1.jpg");
+    const [, update] = updateOne.mock.calls[0]!;
+    expect(update.$set).not.toHaveProperty("cardSourceImageId");
   });
 
   it("does not fail when an old card can't be deleted", async () => {

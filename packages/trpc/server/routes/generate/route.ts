@@ -18,7 +18,12 @@ import {
   isQueueOverloaded,
   InsufficientCreditsError,
   ListingBusyError,
+  categoryDetailsSchema,
+  minPhotosFor,
+  readCategoryDetails,
+  categoryCopyFacts,
 } from "@repo/services";
+import { listingErrorCode, toClientListing } from "../../client-listing";
 
 export const generateRouter = router({
   startGeneration: protectedProcedure
@@ -36,9 +41,13 @@ export const generateRouter = router({
         templateId: z.string().optional().default(DEFAULT_TEMPLATE_ID),
         keepWear: z.boolean().optional().default(false),
         qualityMode: z.enum(["standard", "pro"]).optional().default("standard"),
+        // Omitted = "general" = exactly the behaviour before categories existed.
+        categoryDetails: categoryDetailsSchema.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
+      const categoryDetails = input.categoryDetails ?? { category: "general" as const };
+      const category = categoryDetails.category;
       // price = MRP, discountPrice = selling price. Reject before anything is charged.
       if (input.price !== undefined && input.discountPrice !== undefined && input.discountPrice > input.price) {
         throw new TRPCError({
@@ -87,7 +96,14 @@ export const generateRouter = router({
 
       // Calculate credit cost
       const photoCount = listing.originalImages.length;
-      const creditsNeeded = calculateGenerationCredits(listing.type, photoCount, input.qualityMode);
+      const minPhotos = minPhotosFor(category, listing.type);
+      if (photoCount < minPhotos) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Please upload a front photo and a back photo of the garment.",
+        });
+      }
+      const creditsNeeded = calculateGenerationCredits(listing.type, photoCount, input.qualityMode, category);
 
       // ONE transaction: claim the listing (only from "uploaded", or a "failed" run whose charge was
       // already refunded) + store the inputs + deduct credits + ledger row. A double tap, a second
@@ -118,6 +134,8 @@ export const generateRouter = router({
             templateId: input.templateId,
             keepWear: input.keepWear,
             qualityMode: input.qualityMode,
+            category,
+            categoryDetails: category === "general" ? null : categoryDetails,
             textStatus: "pending",
             retryCount: 0,
           },
@@ -201,7 +219,10 @@ export const generateRouter = router({
         hasInstagramPost: !!listing.instagramPost?.url,
         hasInstagramStory: !!listing.instagramStory?.url,
         aiGeneratedText: listing.aiGeneratedText,
-        errorMessage: listing.errorMessage,
+        // The raw failure stays server-side (DB + PostHog); clients get a user-safe code.
+        errorCode: listingErrorCode(listing),
+        /** @deprecated never sent any more (raw text is internal); read `errorCode` instead. */
+        errorMessage: undefined as string | undefined,
         retryCount: listing.retryCount,
         generationStage: listing.generationStage,
         creditsRefunded: listing.creditsRefunded,
@@ -240,6 +261,7 @@ export const generateRouter = router({
             originalImageUrls: listing.originalImages?.map((img) => img.url) || [],
             language: ctx.user.cardSettings?.language === "hi" ? "hi" : "en",
             productInventory: listing.productInventory,
+            sellerProductFacts: categoryCopyFacts(readCategoryDetails(listing.category, listing.categoryDetails)),
             sellerFacts: {
               cod: ctx.user.cardSettings?.cod === true,
               freeDelivery: ctx.user.cardSettings?.freeDelivery === true,
@@ -259,7 +281,7 @@ export const generateRouter = router({
         }
       }
 
-      return listing;
+      return toClientListing(listing);
     }),
 
   reEditImage: protectedProcedure
@@ -294,6 +316,14 @@ export const generateRouter = router({
 
       if (!targetImage) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Generated image not found" });
+      }
+
+      if (targetImage.variationType === "front_back_composite" || targetImage.variationType === "feature_panel") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "This image is built from your other photos or your feature text, so it can't be edited. Edit the white photo instead — you have not been charged.",
+        });
       }
 
       if (await isQueueOverloaded("re_edit")) {
@@ -484,7 +514,8 @@ export const generateRouter = router({
         ? calculateGenerationCredits(
             listing.type,
             listing.originalImages.length,
-            listing.qualityMode === "pro" ? "pro" : "standard"
+            listing.qualityMode === "pro" ? "pro" : "standard",
+            readCategoryDetails(listing.category, listing.categoryDetails).category
           )
         : 0;
 

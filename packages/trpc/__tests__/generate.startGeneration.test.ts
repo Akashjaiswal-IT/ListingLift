@@ -18,7 +18,14 @@ vi.mock("@repo/database", () => ({
 vi.mock("@repo/services", async () => {
   const pricing = await import("../../services/credit.service");
   const charges = await import("../../services/charges.service");
+  const category = await import("../../services/category/category");
+  const userError = await import("../../services/errors/user-error");
   return {
+    categoryDetailsSchema: category.categoryDetailsSchema,
+    minPhotosFor: category.minPhotosFor,
+    readCategoryDetails: category.readCategoryDetails,
+    categoryCopyFacts: category.categoryCopyFacts,
+    classifyGenerationError: userError.classifyGenerationError,
     calculateGenerationCredits: pricing.calculateGenerationCredits,
     RE_EDIT_CREDIT_COST: pricing.RE_EDIT_CREDIT_COST,
     InsufficientCreditsError: pricing.InsufficientCreditsError,
@@ -109,6 +116,52 @@ describe("generate.startGeneration pricing and options", () => {
     );
     // Only the job id is written after enqueue - never a stale copy of the listing
     expect(updateOne).toHaveBeenCalledWith({ _id: "list1" }, { $set: { bullmqJobId: "job1" } });
+  });
+
+  it("stores general (no category details) when the category is omitted", async () => {
+    findOne.mockResolvedValue(makeListing());
+    await caller().startGeneration({ listingObjectId: "list1", userTitle: "Bag" });
+    expect(chargeAndClaimListing.mock.calls[0]![0].set).toMatchObject({ category: "general", categoryDetails: null });
+  });
+
+  it("a category kit costs a flat 7 (Pro 9) and stores the details", async () => {
+    findOne.mockResolvedValue(makeListing({ originalImages: [{}] }));
+    const details = { category: "jewellery" as const, jewellery: { piece: "earrings" as const } };
+    const res = await caller().startGeneration({ listingObjectId: "list1", userTitle: "Jhumka", categoryDetails: details });
+    expect(res.creditsCharged).toBe(7);
+    expect(chargeAndClaimListing.mock.calls[0]![0].set).toMatchObject({ category: "jewellery", categoryDetails: details });
+
+    resetAll();
+    findOne.mockResolvedValue(makeListing({ originalImages: [{}, {}, {}, {}, {}] }));
+    const pro = await caller().startGeneration({
+      listingObjectId: "list1",
+      userTitle: "Jhumka",
+      qualityMode: "pro",
+      categoryDetails: details,
+    });
+    expect(pro.creditsCharged).toBe(9);
+  });
+
+  it("rejects electronics without a feature and a clothing kit without a back photo, before charging", async () => {
+    findOne.mockResolvedValue(makeListing({ originalImages: [{}] }));
+    await expect(
+      caller().startGeneration({
+        listingObjectId: "list1",
+        userTitle: "Phone",
+        categoryDetails: { category: "electronics", electronics: { features: ["  "] } },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller().startGeneration({
+        listingObjectId: "list1",
+        userTitle: "Shirt",
+        categoryDetails: {
+          category: "clothing",
+          clothing: { modelGender: "male", ageGroup: "adult", modelSize: "regular", fit: "regular" },
+        },
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(chargeAndClaimListing).not.toHaveBeenCalled();
   });
 
   it("Quick Generate on Pro costs 4", async () => {

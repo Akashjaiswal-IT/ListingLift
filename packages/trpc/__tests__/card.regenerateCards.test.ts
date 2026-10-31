@@ -22,6 +22,8 @@ vi.mock("@repo/services", () => ({
     listing.generatedImages.find((img: any) => img.isLatest !== false && img.variationType === "studio_white") ||
     listing.generatedImages.find((img: any) => img.isLatest !== false) ||
     listing.originalImages[0],
+  findActiveGeneratedImage: (listing: any, id: unknown) =>
+    listing.generatedImages.find((img: any) => img.isLatest !== false && img._id != null && String(img._id) === String(id)),
   checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, limit: 30, remaining: 29, resetInSeconds: 0 }),
 }));
 
@@ -117,6 +119,43 @@ describe("card.regenerateCards", () => {
     await caller().regenerateCards({ listingObjectId: "list1" });
 
     expect(listing.save).not.toHaveBeenCalled();
+  });
+
+  it("passes a picked source image (active, on this listing) through to the worker", async () => {
+    findOne.mockResolvedValue(
+      makeListing({
+        generatedImages: [
+          { _id: "img-white", s3Key: "generated/list1/studio_1.jpg", isLatest: true, variationType: "studio_white" },
+          { _id: "img-life", s3Key: "generated/list1/life.jpg", isLatest: true, variationType: "lifestyle" },
+        ],
+      })
+    );
+
+    await caller().regenerateCards({ listingObjectId: "list1", sourceImageId: "img-life" });
+
+    expect(runAssetJob).toHaveBeenCalledWith("regenerate-cards", {
+      listingObjectId: "list1",
+      userId: "user1",
+      sourceImageId: "img-life",
+    });
+  });
+
+  it("rejects a source image that isn't an active image of this listing", async () => {
+    findOne.mockResolvedValue(
+      makeListing({
+        generatedImages: [
+          { _id: "img-white", s3Key: "generated/list1/studio_1.jpg", isLatest: true, variationType: "studio_white" },
+          { _id: "img-old", s3Key: "generated/list1/old.jpg", isLatest: false, variationType: "lifestyle" },
+        ],
+      })
+    );
+
+    for (const sourceImageId of ["img-old", "someone-elses-image"]) {
+      await expect(caller().regenerateCards({ listingObjectId: "list1", sourceImageId })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+    }
+    expect(runAssetJob).not.toHaveBeenCalled();
   });
 
   it("turns a worker timeout into a TIMEOUT error with a friendly message", async () => {

@@ -11,8 +11,11 @@ import {
   isPublicPrefix,
   generateGenericMarketplaceExcel,
   uploadBufferToR2,
+  categoryCopyFacts,
+  readCategoryDetails,
 } from "@repo/services";
 import { enforceRateLimit } from "../../rate-limit";
+import { toClientListing } from "../../client-listing";
 
 // A listing whose generation or re-edit is still running can't be deleted: the worker would keep
 // spending AI credit on it and upload files for a listing that no longer exists. A re-edit slot
@@ -155,6 +158,7 @@ export const listingRouter = router({
             originalImageUrls: listing.originalImages?.map((img) => img.url) || [],
             language: ctx.user.cardSettings?.language === "hi" ? "hi" : "en",
             productInventory: listing.productInventory,
+            sellerProductFacts: categoryCopyFacts(readCategoryDetails(listing.category, listing.categoryDetails)),
             sellerFacts: {
               cod: ctx.user.cardSettings?.cod === true,
               freeDelivery: ctx.user.cardSettings?.freeDelivery === true,
@@ -174,7 +178,7 @@ export const listingRouter = router({
         }
       }
 
-      return listing;
+      return toClientListing(listing);
     }),
 
   list: protectedProcedure
@@ -219,6 +223,8 @@ export const listingRouter = router({
 
       // Card thumbnails must not show expired links (response only, not saved).
       await Promise.all(items.map((item) => ensureFreshSignedUrls(item)));
+      // Raw internal error text never leaves the server; clients get errorCode.
+      items.forEach((item) => toClientListing(item));
 
       return {
         items,
@@ -294,7 +300,7 @@ export const listingRouter = router({
       }
 
       await listing.save();
-      return listing;
+      return toClientListing(listing);
     }),
 
   delete: protectedProcedure
@@ -433,6 +439,7 @@ export const listingRouter = router({
           originalImageUrls: listing.originalImages?.map((img) => img.url) || [],
           language: ctx.user.cardSettings?.language === "hi" ? "hi" : "en",
           productInventory: listing.productInventory,
+          sellerProductFacts: categoryCopyFacts(readCategoryDetails(listing.category, listing.categoryDetails)),
           sellerFacts: {
             cod: ctx.user.cardSettings?.cod === true,
             freeDelivery: ctx.user.cardSettings?.freeDelivery === true,
