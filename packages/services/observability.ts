@@ -1,3 +1,15 @@
+import { classifyGenerationError, type GenerationErrorCode } from "./errors/user-error";
+
+export interface ServerExceptionContext {
+  /** PostHog person id. Use the Clerk user id so it joins the web `posthog.identify(user.id)` person. */
+  distinctId?: string;
+  email?: string;
+  listingId?: string;
+  stage?: string;
+  errorCode?: GenerationErrorCode;
+  [key: string]: unknown;
+}
+
 /**
  * Server-side error capture to PostHog.
  *
@@ -7,13 +19,7 @@
  * PostHog's capture endpoint. Fully non-blocking and fail-safe — observability
  * must never crash or slow down the thing it's observing.
  */
-export function captureServerException(
-  error: unknown,
-  context?: {
-    distinctId?: string;
-    [key: string]: unknown;
-  }
-): void {
+export function captureServerException(error: unknown, context?: ServerExceptionContext): void {
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY || process.env.POSTHOG_API_KEY;
   if (!apiKey || apiKey.includes("placeholder") || apiKey.includes("YOUR_POSTHOG_KEY")) {
     return;
@@ -52,6 +58,47 @@ export function captureServerException(
         },
       }),
     }).catch(() => {});
+  } catch {
+    // never throw from telemetry
+  }
+}
+
+export interface GenerationErrorReport {
+  error: unknown;
+  /** The listing owner. clerkId is the PostHog person id (matches posthog.identify on the web). */
+  user: { clerkId?: string | null; email?: string | null } | null | undefined;
+  listingId: string;
+  /** Where it failed, e.g. "image_generation", "re_edit", "card_render", or a generationStage. */
+  stage?: string;
+  /** BullMQ job name/id. */
+  job?: string;
+  /** 1-based attempt number. */
+  attempt?: number;
+}
+
+/**
+ * Builds the PostHog properties for a failed generation job. Pure, so it is unit tested; the raw
+ * message is kept here (PostHog is internal) while the client only ever sees errorCode.
+ */
+export function buildGenerationErrorContext(report: GenerationErrorReport): ServerExceptionContext {
+  const { error, user, listingId, stage, job, attempt } = report;
+  const raw = error instanceof Error ? error.message : String(error);
+  return {
+    distinctId: user?.clerkId || undefined,
+    email: user?.email || undefined,
+    listingId,
+    stage,
+    errorCode: classifyGenerationError(error),
+    rawMessage: raw,
+    job,
+    attempt,
+  };
+}
+
+/** Reports a failed image-generation / re-edit / card job to PostHog. Fire-and-forget, never throws. */
+export function reportGenerationError(report: GenerationErrorReport): void {
+  try {
+    captureServerException(report.error, buildGenerationErrorContext(report));
   } catch {
     // never throw from telemetry
   }

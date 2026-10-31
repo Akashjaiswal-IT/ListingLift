@@ -11,6 +11,7 @@ import {
   deleteObjectFromR2,
   DEFAULT_TEMPLATE_ID,
   refundReEditCharge,
+  reportGenerationError,
 } from "@repo/services";
 
 interface ReEditJobData {
@@ -93,7 +94,16 @@ export async function processReEdit(job: Job<ReEditJobData>) {
     const user = await User.findById(listing.userId);
     const templateId = (listing as any).templateId || DEFAULT_TEMPLATE_ID;
     let cards: { whatsappCard: CardSlot; instagramPost: CardSlot; instagramStory: CardSlot } | null = null;
+    // The seller pinned a DIFFERENT active image for cards: keep those cards. If they pinned the
+    // image being edited, the pin moves to the new version and the cards follow it.
+    const pinnedId = listing.cardSourceImageId ? String(listing.cardSourceImageId) : null;
+    const pinnedElsewhere =
+      !!pinnedId &&
+      pinnedId !== String(generatedImageId) &&
+      listing.generatedImages.some((img) => String(img._id) === pinnedId && img.isLatest !== false);
+    const movePin = pinnedId === String(generatedImageId);
     try {
+      if (pinnedElsewhere) throw new Error("cards are pinned to another image");
       const renderedCards = await renderSocialCards({
         productImage: editOutput.buffer,
         productTitle: listing.userTitle || "Product",
@@ -132,7 +142,9 @@ export async function processReEdit(job: Job<ReEditJobData>) {
       });
       cards = { whatsappCard: slot(waUpload), instagramPost: slot(igPostUpload), instagramStory: slot(igStoryUpload) };
     } catch (cardErr) {
-      logger.error(`Card refresh failed on re-edit for listing ${listingObjectId}; keeping previous cards`, { cardErr });
+      if (!pinnedElsewhere) {
+        logger.error(`Card refresh failed on re-edit for listing ${listingObjectId}; keeping previous cards`, { cardErr });
+      }
     }
 
     // 5. Save atomically against the CURRENT listing (never a copy loaded minutes ago, which could
@@ -156,6 +168,7 @@ export async function processReEdit(job: Job<ReEditJobData>) {
             "generatedImages.$.isLatest": false,
             "generatedImages.$.replacedBy": newImageId,
             ...(cards ?? {}),
+            ...(movePin ? { cardSourceImageId: newImageId } : {}),
             reEditStatus: {
               status: "completed",
               jobId: job.id,
@@ -212,6 +225,16 @@ export async function processReEdit(job: Job<ReEditJobData>) {
 
     const retryCount = (job.attemptsMade || 0) + 1;
     const maxRetries = job.opts.attempts || 1;
+
+    const owner = await User.findById(listing.userId).select("clerkId email").lean().catch(() => null);
+    reportGenerationError({
+      error,
+      user: owner ? { clerkId: owner.clerkId, email: owner.email } : null,
+      listingId: listingObjectId,
+      stage: "re_edit",
+      job: "re-edit",
+      attempt: retryCount,
+    });
 
     // Refund exactly once when attempts are exhausted: one transaction writes the refund (unique
     // key per charge), the credits and reEditStatus "failed". If the refund itself errors, the

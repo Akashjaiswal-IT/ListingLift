@@ -11,11 +11,17 @@ import {
   generateListingText,
   renderSocialCards,
   refundListingCharge,
-  captureServerException,
   IMAGE_GENERATION_MAX_ATTEMPTS,
   DEFAULT_TEMPLATE_ID,
   geminiCapacityWaitMs,
   estimateGeminiCallUsd,
+  readCategoryDetails,
+  planCategoryShots,
+  splitFeatures,
+  categoryCopyFacts,
+  generateCategoryImages,
+  classifyGenerationError,
+  reportGenerationError,
 } from "@repo/services";
 
 export interface ProcessorHooks {
@@ -79,11 +85,33 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
     if (originalBuffers.length === 0) {
       throw new Error("Failed to load any original image buffers from storage");
     }
+    // Category shot lists depend on photo order (photo 2 = the back), so a missing photo must
+    // fail the attempt (retried, then refunded) rather than silently re-using the front photo.
+    if (listing.category && listing.category !== "general" && originalBuffers.length < listing.originalImages.length) {
+      throw new Error("Failed to load all original image buffers from storage");
+    }
 
     // 2. Optimize images for AI
     const optimizedBuffers = await Promise.all(
       originalBuffers.map((b) => optimizeForAi(b))
     );
+
+    // Category (absent on old listings = general = the original pipeline, unchanged)
+    const categoryDetails = readCategoryDetails(listing.category, listing.categoryDetails);
+    const categoryShots =
+      categoryDetails.category === "general"
+        ? null
+        : planCategoryShots({
+            category: categoryDetails.category,
+            type: listing.type,
+            photoCount: optimizedBuffers.length,
+            featureCount: categoryDetails.category === "electronics" ? categoryDetails.electronics.features.length : undefined,
+          });
+    const panelCount = categoryShots?.filter((s) => s.kind === "feature_panel").length ?? 0;
+    const featureGroups =
+      categoryDetails.category === "electronics" && panelCount > 0
+        ? splitFeatures(categoryDetails.electronics.features, panelCount)
+        : undefined;
 
     // 3. Photo analysis with OpenAI Vision: scene prompt, product inventory, product boxes
     await setStage(listingObjectId, "enhancing_prompt");
@@ -93,7 +121,12 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
       userTitle: listing.userTitle,
       userDescription: listing.userDescription,
       userPrompt: listing.userPrompt,
+      categoryDetails,
+      featureGroups,
     });
+    if (analysis.styledScene) {
+      logger.info(`Styled scene for ${listingObjectId}: ${analysis.styledScene.setting} (${analysis.styledScene.whyItFits})`);
+    }
     const enhancedPrompt = analysis.scenePrompt;
     const keepWear = !!listing.keepWear;
     const qualityMode = listing.qualityMode === "pro" ? "pro" : "standard";
@@ -101,25 +134,41 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
 
     // 4. Generate Studio Images with Gemini AND SEO Deliverables with OpenAI concurrently
     await setStage(listingObjectId, "rendering_images");
-    const imageCount =
-      listing.type === "listing_product"
-        ? 2 // Quick Generate: 2 studio variations
-        : Math.min(listing.originalImages.length * 2, 6); // Kit: 2 variations per photo, max 6
+    const imageCount = categoryShots
+      ? categoryShots.length // category shot list (2 Quick / 6 Kit)
+      : listing.type === "listing_product"
+      ? 2 // Quick Generate: 2 studio variations
+      : Math.min(listing.originalImages.length * 2, 6); // Kit: 2 variations per photo, max 6
 
     logger.info(`Generating ${imageCount} studio images with Gemini and SEO listing copy with OpenAI...`);
     const user = await User.findById(listing.userId);
 
     const [generatedOutputs, generatedText] = await Promise.all([
-      generateStudioImages({
-        originalImages: optimizedBuffers,
-        prompt: enhancedPrompt,
-        count: imageCount,
-        multiAngle: listing.type === "listing_kit",
-        productInventory: analysis.inventory,
-        productBoxes: analysis.productBoxes,
-        keepWear,
-        qualityMode,
-      }),
+      categoryShots && categoryDetails.category !== "general"
+        ? generateCategoryImages({
+            originalImages: optimizedBuffers,
+            shots: categoryShots,
+            details: categoryDetails,
+            scenePrompt: enhancedPrompt,
+            lifestylePrompt: analysis.lifestylePrompt,
+            styling: analysis.styling,
+            productInventory: analysis.inventory,
+            productBoxes: analysis.productBoxes,
+            keepWear,
+            qualityMode,
+            featureGroups,
+          })
+        : generateStudioImages({
+            originalImages: optimizedBuffers,
+            prompt: enhancedPrompt,
+            count: imageCount,
+            multiAngle: listing.type === "listing_kit",
+            productInventory: analysis.inventory,
+            productBoxes: analysis.productBoxes,
+            keepWear,
+            qualityMode,
+            lifestylePrompt: analysis.lifestylePrompt,
+          }),
       generateListingText({
         userTitle: listing.userTitle || "Product",
         userDescription: listing.userDescription,
@@ -141,6 +190,7 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
           easyReturns: user?.cardSettings?.easyReturns === true,
           madeInIndia: user?.cardSettings?.madeInIndia === true,
         },
+        sellerProductFacts: categoryCopyFacts(categoryDetails),
       }),
     ]);
     logger.info(`OpenAI generated SEO Title: "${generatedText.seoTitle}"`);
@@ -225,6 +275,14 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
       cardFields = { whatsappCard: card(waUpload), instagramPost: card(igPostUpload), instagramStory: card(igStoryUpload) };
     } catch (cardErr) {
       logger.error(`Card rendering failed for listing ${listingObjectId}; completing without cards`, { cardErr });
+      reportGenerationError({
+        error: cardErr,
+        user: user ? { clerkId: user.clerkId, email: user.email } : null,
+        listingId: listingObjectId,
+        stage: "card_render",
+        job: "image-generation",
+        attempt: job.attemptsMade + 1,
+      });
     }
 
     // 7. Update ListingObject to completed with BOTH images and SEO text deliverables
@@ -234,6 +292,7 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
         $set: {
           status: "completed",
           generationStage: "done",
+          errorCode: null,
           textStatus: "completed",
           aiGeneratedText: generatedText,
           enhancedPrompt,
@@ -250,9 +309,13 @@ export async function processImageGeneration(job: Job<{ listingObjectId: string 
       message: error?.message || String(error),
       stack: error?.stack,
     });
-    captureServerException(error, {
+    const owner = await User.findById(listing.userId).select("clerkId email").lean().catch(() => null);
+    reportGenerationError({
+      error,
+      user: owner ? { clerkId: owner.clerkId, email: owner.email } : null,
+      listingId: listingObjectId,
+      stage: "image_generation",
       job: "image-generation",
-      listingObjectId,
       attempt: job.attemptsMade + 1,
     });
     await handleJobFailure(listingObjectId, error, job);
@@ -264,12 +327,13 @@ async function handleJobFailure(listingObjectId: string, error: any, job: Job) {
   const retryCount = (job.attemptsMade || 0) + 1;
   const maxRetries = job.opts.attempts || IMAGE_GENERATION_MAX_ATTEMPTS;
   const errorMessage = error.message || "Image generation failed";
+  const errorCode = classifyGenerationError(error);
 
   if (retryCount < maxRetries) {
     // More attempts coming: keep the listing in the queue
     await ListingObject.updateOne(
       { _id: listingObjectId },
-      { $set: { status: "queued", errorMessage, retryCount } }
+      { $set: { status: "queued", errorMessage, errorCode, retryCount } }
     );
     return;
   }
@@ -288,6 +352,6 @@ async function handleJobFailure(listingObjectId: string, error: any, job: Job) {
   // Nothing was charged / already refunded (or the refund errored): still mark it failed.
   await ListingObject.updateOne(
     { _id: listingObjectId, status: { $ne: "failed" } },
-    { $set: { status: "failed", errorMessage, retryCount } }
+    { $set: { status: "failed", errorMessage, errorCode, retryCount } }
   );
 }
