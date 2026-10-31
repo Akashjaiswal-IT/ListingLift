@@ -25,3 +25,5 @@ export * from "./maintenance/reconcile.service";
 export * from "./observability";
 export * from "./invoice.service";
 export * from "./pricing/price";
+export * from "./category/category";
+export * from "./errors/user-error";

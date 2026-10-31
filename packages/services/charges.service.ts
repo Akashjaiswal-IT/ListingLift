@@ -46,7 +46,7 @@ export async function chargeAndClaimListing(params: {
 
     // Fields passed as undefined are cleared (same as assigning undefined and saving before).
     const toSet: Record<string, unknown> = {};
-    const toUnset: Record<string, 1> = { generationStage: 1, errorMessage: 1 };
+    const toUnset: Record<string, 1> = { generationStage: 1, errorMessage: 1, errorCode: 1 };
     for (const [key, value] of Object.entries(params.set)) {
       if (value === undefined) toUnset[key] = 1;
       else toSet[key] = value;

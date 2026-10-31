@@ -53,3 +53,29 @@ describe("web pricing mirror", () => {
     expect(RE_EDIT_CREDIT_COST).toBe(1);
   });
 });
+
+/** Category pricing — MUST stay identical in the web mirror test and the backend test. */
+const CATEGORY_EXPECTED: Array<{
+  category: "clothing" | "jewellery" | "electronics" | "general";
+  type: "listing_product" | "listing_kit";
+  photos: number;
+  credits: number;
+  proCredits: number;
+}> = [
+  ...(["clothing", "jewellery", "electronics"] as const).flatMap((category) => [
+    { category, type: "listing_product" as const, photos: 1, credits: 2, proCredits: 4 },
+    ...[1, 2, 3, 4, 5].map((photos) => ({ category, type: "listing_kit" as const, photos, credits: 7, proCredits: 9 })),
+  ]),
+  // general keeps today's prices exactly
+  { category: "general", type: "listing_kit", photos: 1, credits: 5, proCredits: 6 },
+  { category: "general", type: "listing_kit", photos: 5, credits: 7, proCredits: 12 },
+];
+
+describe("category pricing", () => {
+  for (const row of CATEGORY_EXPECTED) {
+    it(`${row.category} ${row.type} with ${row.photos} photo(s): ${row.credits} / Pro ${row.proCredits}`, () => {
+      expect(calculateGenerationCredits(row.type, row.photos, "standard", row.category)).toBe(row.credits);
+      expect(calculateGenerationCredits(row.type, row.photos, "pro", row.category)).toBe(row.proCredits);
+    });
+  }
+});

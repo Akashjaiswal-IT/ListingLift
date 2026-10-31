@@ -15,24 +15,37 @@ export const TRIAL_CREDITS = 3;
 
 // Pro upgrades each main white image (2K + up to 3 attempts + extra thinking). Quick Pro is +2 because
 // its single Pro slot can use 3 attempts at the 2K price; a Kit adds one per photo (one Pro image each), clamped 1..5.
+// Category kits (clothing / jewellery / electronics) always make the same 6 shots with exactly 2
+// pure-white Pro-eligible slots, so they cost a fixed 7 and Pro adds a flat 2. "general" (the
+// default, and every listing made before categories) keeps the photo-count pricing below.
+export const CATEGORY_KIT_CREDITS = 7;
+export const CATEGORY_KIT_PRO_SURCHARGE = 2;
+
+type PricedCategory = "general" | "clothing" | "jewellery" | "electronics";
+
 export function calculateProQualitySurcharge(
   type: "listing_product" | "listing_kit",
-  imageCount: number
+  imageCount: number,
+  category: PricedCategory = "general"
 ): number {
   if (type === "listing_product") return 2;
+  if (category !== "general") return CATEGORY_KIT_PRO_SURCHARGE;
   return Math.min(5, Math.max(1, imageCount));
 }
 
 export function calculateGenerationCredits(
   type: "listing_product" | "listing_kit",
   imageCount: number,
-  qualityMode: QualityMode = "standard"
+  qualityMode: QualityMode = "standard",
+  category: PricedCategory = "general"
 ): number {
-  const surcharge = qualityMode === "pro" ? calculateProQualitySurcharge(type, imageCount) : 0;
+  const surcharge = qualityMode === "pro" ? calculateProQualitySurcharge(type, imageCount, category) : 0;
 
   if (type === "listing_product") {
     return 2 + surcharge; // Quick Generate: 2 credits
   }
+
+  if (category !== "general") return CATEGORY_KIT_CREDITS + surcharge;
 
   // Listing Kit: 1-2 photos = 5, 3-4 photos = 6 (6 studio images), 5 photos = 7
   if (imageCount <= 2) return 5 + surcharge;

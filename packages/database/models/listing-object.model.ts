@@ -90,6 +90,12 @@ export interface IListingObject extends Document {
   keepWear?: boolean;        // keep scratches/scuffs instead of making the product look new
   qualityMode?: "standard" | "pro";
   productInventory?: IProductInventory | null;
+  // Product category (absent on listings made before categories = "general").
+  // Mirrors ProductCategory / CategoryDetails in @repo/services (category/category.ts); validated there.
+  category?: "general" | "clothing" | "jewellery" | "electronics";
+  categoryDetails?: Record<string, unknown> | null;
+  /** Generated image the seller chose for social cards; absent = default (the white shot). */
+  cardSourceImageId?: Types.ObjectId;
 
   // Step 3: AI-generated text (streamed via SSE, persisted)
   aiGeneratedText?: IAiGeneratedText;
@@ -111,7 +117,8 @@ export interface IListingObject extends Document {
 
   // Job tracking
   bullmqJobId?: string;
-  errorMessage?: string;
+  errorMessage?: string;      // internal only: never returned to clients
+  errorCode?: "busy" | "photo_unreadable" | "no_product_found" | "generation_failed";
   retryCount: number;
   generationStage?: "preparing" | "enhancing_prompt" | "rendering_images" | "rendering_cards" | "done";
 
@@ -229,6 +236,9 @@ const ListingObjectSchema = new Schema<IListingObject>(
     keepWear: { type: Boolean, default: false },
     qualityMode: { type: String, enum: ["standard", "pro"], default: "standard" },
     productInventory: { type: Schema.Types.Mixed },
+    category: { type: String, enum: ["general", "clothing", "jewellery", "electronics"], default: "general" },
+    categoryDetails: { type: Schema.Types.Mixed },
+    cardSourceImageId: { type: Schema.Types.ObjectId },
 
     // Step 3
     aiGeneratedText: AiGeneratedTextSchema,
@@ -251,6 +261,7 @@ const ListingObjectSchema = new Schema<IListingObject>(
     // Job tracking
     bullmqJobId: { type: String },
     errorMessage: { type: String },
+    errorCode: { type: String, enum: ["busy", "photo_unreadable", "no_product_found", "generation_failed"] },
     retryCount: { type: Number, default: 0 },
     generationStage: {
       type: String,
