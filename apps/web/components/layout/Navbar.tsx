@@ -73,21 +73,24 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/90 backdrop-blur-md transition-colors">
       <div className="container mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
-        {/* Brand Logo - Camera iris mark + wordmark */}
-        <Link href="/" className="flex min-w-0 shrink items-center gap-2 sm:gap-3" aria-label="Peshkar AI — home">
+        {/* Brand Logo - Camera iris mark + wordmark. shrink-0: the wordmark is
+            nowrap, so letting the box shrink made the text spill into the nav. */}
+        <Link href="/" className="flex shrink-0 items-center gap-2 sm:gap-3" aria-label="Peshkar AI — home">
           <IrisMark size={36} className="h-8 w-8 shrink-0 sm:h-9 sm:w-9" />
-          <div className="flex min-w-0 flex-col">
+          <div className="flex flex-col">
             <span className="whitespace-nowrap text-base min-[360px]:text-lg sm:text-xl font-black tracking-tight text-foreground font-serif leading-none">
               Peshkar AI
             </span>
-            <span className="hidden sm:block whitespace-nowrap text-xs font-semibold tracking-wider text-muted-foreground uppercase mt-0.5">
+            <span className="hidden xl:block whitespace-nowrap text-xs font-semibold tracking-wider text-muted-foreground uppercase mt-0.5">
               {isHi ? "AI ई-कॉमर्स स्टूडियो" : "AI E-Commerce Studio"}
             </span>
           </div>
         </Link>
 
-        {/* Desktop Nav Links */}
-        <nav className="hidden lg:flex items-center gap-1" aria-label={isHi ? "मुख्य नेविगेशन" : "Main navigation"}>
+        {/* Desktop Nav Links - only from xl (1280px). Between lg and xl the brand,
+            five links (wider in Hindi) and the right-hand controls don't fit, so
+            that range uses the menu button instead. */}
+        <nav className="hidden xl:flex items-center gap-1" aria-label={isHi ? "मुख्य नेविगेशन" : "Main navigation"}>
           {navLinks.map((link) => {
             const active = isActive(link.href);
             return (
@@ -189,7 +192,7 @@ export function Navbar() {
             >
               <Coins className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{balanceText}</span>
-              <span className="hidden sm:inline font-normal">
+              <span className="hidden sm:inline xl:hidden 2xl:inline font-normal">
                 {isLow ? (isHi ? "टॉप अप करें" : "Top up") : t.nav.creditsRemaining}
               </span>
             </Link>
@@ -202,7 +205,7 @@ export function Navbar() {
                 asChild
                 variant="ghost"
                 size="icon"
-                className="hidden sm:inline-flex rounded-full h-9 w-9 text-muted-foreground"
+                className="hidden xl:inline-flex rounded-full h-9 w-9 text-muted-foreground"
               >
                 <Link href="/app/profile" aria-label={t.nav.profile} title={t.nav.profile}>
                   <UserCheck className="h-4 w-4" />
@@ -222,7 +225,7 @@ export function Navbar() {
           <Button
             asChild
             size="sm"
-            className="hidden sm:inline-flex h-9 px-4 font-bold rounded-xl shadow-sm text-xs gap-1.5"
+            className="hidden md:inline-flex h-9 px-4 font-bold rounded-xl shadow-sm text-xs gap-1.5"
           >
             <Link href="/app/generate">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -238,7 +241,7 @@ export function Navbar() {
             aria-label={isHi ? "मेनू" : "Menu"}
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav"
-            className="lg:hidden h-9 w-9 text-muted-foreground"
+            className="xl:hidden h-9 w-9 text-muted-foreground"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
@@ -249,7 +252,7 @@ export function Navbar() {
       {mobileMenuOpen && (
         <div
           id="mobile-nav"
-          className="lg:hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-border bg-card p-4 space-y-3 motion-safe:animate-in motion-safe:slide-in-from-top-2 duration-200"
+          className="xl:hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-border bg-card p-4 space-y-3 motion-safe:animate-in motion-safe:slide-in-from-top-2 duration-200"
         >
           <nav className="flex flex-col gap-1" aria-label={isHi ? "मुख्य नेविगेशन" : "Main navigation"}>
             {navLinks.map((link) => {

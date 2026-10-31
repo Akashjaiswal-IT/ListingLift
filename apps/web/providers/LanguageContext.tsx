@@ -250,8 +250,8 @@ export const translations: Record<Language, Translations> = {
       step4Title: "जीरो रिस्क क्रेडिट सुरक्षा",
       step4Desc:
         "यदि कोई जेनरेशन फ़ेल होती है, तो आपके क्रेडिट्स तुरंत आपके खाते में स्वतः रिफ़ंड हो जाते हैं।",
-      next: "अगला →",
-      prev: "← पीछे",
+      next: "अगला",
+      prev: "पिछला",
       finish: "शुरू करें 🚀",
       skip: "छोड़ें",
     },
@@ -404,8 +404,8 @@ export const translations: Record<Language, Translations> = {
       step4Title: "Zero-Risk Credit Protection",
       step4Desc:
         "If any generation fails, your credits are automatically refunded to your balance instantly.",
-      next: "Next →",
-      prev: "← Back",
+      next: "Next",
+      prev: "Back",
       finish: "Start Creating 🚀",
       skip: "Skip",
     },

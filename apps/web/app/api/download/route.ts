@@ -74,6 +74,11 @@ export async function GET(req: NextRequest) {
   }
 
   if (!isAllowedStorageUrl(parsedUrl)) {
+    // Most common cause in prod: R2_PUBLIC_URL missing from the web container,
+    // so assets-worker URLs are refused. Log the host (never the signed query).
+    console.warn(
+      `[api/download] blocked host "${parsedUrl.hostname}" (R2_PUBLIC_URL ${process.env.R2_PUBLIC_URL ? "is set" : "is NOT set"})`
+    );
     return new NextResponse("Forbidden: storage host not permitted", { status: 403 });
   }
 

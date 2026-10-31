@@ -6,12 +6,13 @@ import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
 import { useLanguage } from "~/providers/LanguageContext";
 import { useUser } from "@clerk/nextjs";
-import { Camera, Sparkles, ShoppingBag, ShieldCheck, ArrowRight, ArrowLeft, X } from "lucide-react";
+import { Camera, Sparkles, ShoppingBag, ShieldCheck, ArrowRight, ArrowLeft, X, LayoutGrid } from "lucide-react";
 import Link from "next/link";
 
 export function OnboardingTour() {
   const { isSignedIn } = useUser();
   const { t, language } = useLanguage();
+  const isHi = language === "hi";
   const [isOpen, setIsOpen] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
 
@@ -50,36 +51,41 @@ export function OnboardingTour() {
     } catch {}
   };
 
-  const steps = [
+  const baseSteps = [
+    {
+      title: isHi ? "पहले कैटेगरी चुनें" : "Start by picking a category",
+      desc: isHi
+        ? "कपड़े, ज्वेलरी, इलेक्ट्रॉनिक्स या जनरल चुनें। हर कैटेगरी को उसके हिसाब से फ़ोटो मिलती हैं: कपड़ों के लिए मॉडल पर, ज्वेलरी के लिए पहनी हुई, इलेक्ट्रॉनिक्स के लिए फ़ीचर फ़ोटो। हर फ़ोटो की शुरुआत सफ़ेद बैकग्राउंड वाली फ़ोटो से होती है।"
+        : "Choose Clothes, Jewellery, Electronics or General. Each gets photos made for it: clothes on a model, jewellery worn, electronics with feature images. Every set starts with a classic pure-white photo.",
+      icon: LayoutGrid,
+      badge: isHi ? "4 कैटेगरी" : "4 Categories",
+    },
     {
       title: t.tour.step1Title,
       desc: t.tour.step1Desc,
       icon: Camera,
-      tag: language === "hi" ? "स्टेप 1" : "Step 1",
-      badge: "Raw Phone Photo",
+      badge: isHi ? "फ़ोन की असली फ़ोटो" : "Raw Phone Photo",
     },
     {
       title: t.tour.step2Title,
       desc: t.tour.step2Desc,
       icon: Sparkles,
-      tag: language === "hi" ? "स्टेप 2" : "Step 2",
-      badge: "Pure White (#FFFFFF)",
+      badge: isHi ? "प्योर व्हाइट (#FFFFFF)" : "Pure White (#FFFFFF)",
     },
     {
       title: t.tour.step3Title,
       desc: t.tour.step3Desc,
       icon: ShoppingBag,
-      tag: language === "hi" ? "स्टेप 3" : "Step 3",
-      badge: "Marketplace Kit",
+      badge: isHi ? "मार्केटप्लेस किट" : "Marketplace Kit",
     },
     {
       title: t.tour.step4Title,
       desc: t.tour.step4Desc,
       icon: ShieldCheck,
-      tag: language === "hi" ? "स्टेप 4" : "Step 4",
-      badge: "Auto-Refund Protection",
+      badge: isHi ? "ऑटो-रिफ़ंड सुरक्षा" : "Auto-Refund Protection",
     },
   ];
+  const steps = baseSteps.map((s, i) => ({ ...s, tag: isHi ? `स्टेप ${i + 1}` : `Step ${i + 1}` }));
 
   const step = steps[currentStep]!;
   const Icon = step.icon;
@@ -99,6 +105,7 @@ export function OnboardingTour() {
               {step.tag} / {steps.length}
             </Badge>
             <button
+              type="button"
               onClick={handleClose}
               className="inline-flex items-center gap-1 text-xs text-white/80 hover:text-white font-medium px-2.5 py-1 rounded-full hover:bg-white/10 transition-colors"
               aria-label={t.tour.skip}
@@ -128,17 +135,19 @@ export function OnboardingTour() {
           </div>
         </div>
 
-        {/* Footer Navigation Bar */}
-        <div className="p-4 sm:p-5 bg-card flex items-center justify-between gap-4">
-          <div className="w-20">
+        {/* Footer Navigation Bar: back | dots | next on one row. The two outer
+            slots share the leftover width equally (1fr each), so the dots stay
+            centred and neither label ("पिछला" / "अगला" / "शुरू करें 🚀") clips. */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 p-4 sm:p-5 bg-card">
+          <div className="flex min-h-9 items-center justify-start">
             {currentStep > 0 ? (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setCurrentStep((prev) => prev - 1)}
-                className="gap-1 text-xs text-muted-foreground font-semibold px-2 hover:text-foreground"
+                className="h-9 gap-1 whitespace-nowrap px-2 text-xs font-semibold text-muted-foreground hover:text-foreground"
               >
-                <ArrowLeft className="h-3.5 w-3.5" /> {t.tour.prev}
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> {t.tour.prev}
               </Button>
             ) : null}
           </div>
@@ -148,33 +157,36 @@ export function OnboardingTour() {
             {steps.map((_, idx) => (
               <button
                 key={idx}
+                type="button"
                 onClick={() => setCurrentStep(idx)}
                 className={`h-1.5 rounded-full transition-all duration-300 ${
                   idx === currentStep ? "w-6 bg-primary" : "w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/50"
                 }`}
-                aria-label={`Go to step ${idx + 1}`}
+                aria-label={isHi ? `स्टेप ${idx + 1} पर जाएं` : `Go to step ${idx + 1}`}
+                aria-current={idx === currentStep ? "step" : undefined}
               />
             ))}
           </div>
 
-          <div className="w-28 flex justify-end">
+          <div className="flex min-h-9 items-center justify-end">
             {currentStep < steps.length - 1 ? (
               <Button
                 size="sm"
                 onClick={() => setCurrentStep((prev) => prev + 1)}
-                className="bg-primary hover:bg-primary/90 text-white font-bold text-xs gap-1.5 px-4 shadow-sm"
+                className="h-9 gap-1.5 whitespace-nowrap bg-primary px-4 text-xs font-bold text-white shadow-sm hover:bg-primary/90"
               >
-                {t.tour.next} <ArrowRight className="h-3.5 w-3.5" />
+                {t.tour.next} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             ) : (
-              <Link href="/app/generate" onClick={handleClose}>
-                <Button
-                  size="sm"
-                  className="bg-gradient-to-r from-primary to-amber-500 hover:from-primary/90 hover:to-amber-600 text-white font-black text-xs gap-1 px-4 shadow-sm"
-                >
+              <Button
+                asChild
+                size="sm"
+                className="h-9 gap-1 whitespace-nowrap bg-gradient-to-r from-primary to-amber-500 px-4 text-xs font-black text-white shadow-sm hover:from-primary/90 hover:to-amber-600"
+              >
+                <Link href="/app/generate" onClick={handleClose}>
                   {t.tour.finish}
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             )}
           </div>
         </div>

@@ -9,6 +9,8 @@ interface ShareButtonProps {
   imageUrls: string[];
   caption?: string;
   fileBaseName?: string;
+  /** Keeps file names unique when the title has no Latin letters (e.g. Hindi). */
+  listingId?: string;
   isHi: boolean;
   label?: string;
   className?: string;
@@ -22,6 +24,7 @@ export function ShareButton({
   imageUrls,
   caption,
   fileBaseName,
+  listingId,
   isHi,
   label,
   className = "",
@@ -42,7 +45,7 @@ export function ShareButton({
         setBusy(true);
         try {
           onShared?.();
-          await shareImagesWithCaption({ imageUrls, caption, fileBaseName, isHi });
+          await shareImagesWithCaption({ imageUrls, caption, fileBaseName, listingId, isHi });
         } finally {
           setBusy(false);
         }
