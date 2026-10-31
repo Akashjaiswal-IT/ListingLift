@@ -37,5 +37,35 @@ export function trackEvent(
 export function captureError(error: unknown, context?: Record<string, unknown>) {
   if (typeof window === "undefined" || !posthog || !posthog.__loaded) return;
   const err = error instanceof Error ? error : new Error(String(error));
-  posthog.captureException(err, context);
+  posthog.captureException(err, errorProperties(context));
+}
+
+/**
+ * Exception properties. The person (Clerk id + email) comes from posthog.identify in
+ * PostHogProvider, so it is not repeated here. A listing id passed as `listingId`, `listingObjectId`
+ * or `id` is always sent as `listingId`, so web and server (worker) exceptions filter the same way.
+ */
+export function errorProperties(context?: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!context) return undefined;
+  const listingId = context.listingId ?? context.listingObjectId;
+  return listingId === undefined || listingId === null ? context : { ...context, listingId: String(listingId) };
+}
+
+/**
+ * The text to show a seller for a caught error. Only messages WE wrote on the server are shown:
+ * a tRPC error with a deliberate code (BAD_REQUEST, NOT_FOUND, TOO_MANY_REQUESTS,
+ * PRECONDITION_FAILED, CONFLICT, ...) or a DownloadError. Everything else (500s, network failures,
+ * zod issue dumps, raw exception text) shows `fallback` and is reported to PostHog with `context`.
+ */
+export function userErrorMessage(error: unknown, fallback: string, context?: Record<string, unknown>): string {
+  const e = error as { message?: unknown; name?: unknown; data?: { code?: unknown } | null } | null;
+  const message = typeof e?.message === "string" ? e.message.trim() : "";
+  const code = e?.data?.code;
+  const deliberate =
+    (typeof code === "string" && code !== "INTERNAL_SERVER_ERROR") || e?.name === "DownloadError";
+  // Zod input errors arrive as a JSON dump of issues: never show those.
+  const looksRaw = !message || message.startsWith("[") || message.startsWith("{");
+  if (deliberate && !looksRaw) return message;
+  captureError(error, context);
+  return fallback;
 }

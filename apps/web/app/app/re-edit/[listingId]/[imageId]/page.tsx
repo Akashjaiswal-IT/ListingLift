@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { InsufficientCreditsDialog } from "~/components/credits/InsufficientCreditsDialog";
 import { variationLabel } from "~/lib/variation-labels";
 import { useLanguage } from "~/providers/LanguageContext";
+import { userErrorMessage } from "~/lib/analytics";
 
 export default function ReEditPage({
   params,
@@ -94,7 +95,13 @@ export default function ReEditPage({
       utils.user.getCreditBalance.invalidate();
       setIsPolling(true);
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "री-एडिट शुरू करने में विफल" : "Failed to start re-edit"));
+      toast.error(
+        userErrorMessage(err, isHi ? "री-एडिट शुरू करने में विफल" : "Failed to start re-edit", {
+          listingId,
+          imageId,
+          action: "start_re_edit",
+        })
+      );
       setIsSubmitting(false);
     }
   };

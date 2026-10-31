@@ -42,19 +42,34 @@ import { toast } from "sonner";
 import { ListingDeliverablesTabs } from "~/components/listing/ListingDeliverablesTabs";
 import { useLanguage } from "~/providers/LanguageContext";
 import { downloadFile } from "~/lib/download";
-import { trackEvent, captureError } from "~/lib/analytics";
+import { trackEvent, userErrorMessage } from "~/lib/analytics";
 import { calculateGenerationCredits, calculateProQualitySurcharge } from "~/lib/pricing";
 import { Checkbox } from "~/components/ui/checkbox";
 import { adaptiveStatusInterval } from "~/lib/polling";
 import { isNeverStarted } from "~/lib/generation-status";
 import { GenerationProgressCard } from "~/components/generate/GenerationProgressCard";
 import { compressImage, putWithProgress } from "~/lib/upload-image";
+import { normalizeImage, looksLikeImage } from "~/lib/normalize-image";
 import { InsufficientCreditsDialog } from "~/components/credits/InsufficientCreditsDialog";
+import { CategoryPicker, categoryLabel } from "~/components/generate/CategoryPicker";
+import { PhotoGuide } from "~/components/generate/PhotoGuide";
+import { ClothingForm, JewelleryForm, ElectronicsForm } from "~/components/generate/CategoryForms";
+import { ShotPreview } from "~/components/generate/ShotPreview";
+import { HelpTip } from "~/components/generate/HelpTip";
+import {
+  DEFAULT_CLOTHING,
+  DEFAULT_JEWELLERY,
+  cleanFeatures,
+  minPhotosFor,
+  type CategoryDetails,
+  type ClothingDetails,
+  type JewelleryDetails,
+  type ProductCategory,
+} from "~/lib/categories";
 
 // Matches the dropzone copy ("up to 10MB") so oversized photos are caught
 // before a slow mobile upload instead of failing afterwards.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"];
 
 export default function GeneratePage() {
   const router = useRouter();
@@ -69,6 +84,14 @@ export default function GeneratePage() {
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedType, setSelectedType] = useState<"listing_product" | "listing_kit">("listing_product");
+  // What the seller is selling. "general" = today's behaviour (nothing changes if untouched).
+  const [category, setCategory] = useState<ProductCategory>("general");
+  const [clothing, setClothing] = useState<ClothingDetails>(DEFAULT_CLOTHING);
+  const [jewellery, setJewellery] = useState<JewelleryDetails>(DEFAULT_JEWELLERY);
+  const [features, setFeatures] = useState<string[]>([""]);
+  const [featuresError, setFeaturesError] = useState(false);
+  // HEIC/AVIF/BMP… are converted to JPEG in the browser right after picking.
+  const [isPreparing, setIsPreparing] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<{ file: File; preview: string }[]>([]);
   const selectedFilesRef = useRef(selectedFiles);
   selectedFilesRef.current = selectedFiles;
@@ -90,8 +113,14 @@ export default function GeneratePage() {
   const [selectedTemplateId, setSelectedTemplateId] = useState<TemplateId>(DEFAULT_TEMPLATE_ID);
   const [keepWear, setKeepWear] = useState(false);
   const [qualityMode, setQualityMode] = useState<"standard" | "pro">("standard");
-  const creditsNeeded = calculateGenerationCredits(selectedType, selectedFiles.length, qualityMode);
-  const proSurcharge = calculateProQualitySurcharge(selectedType, selectedFiles.length);
+  const creditsNeeded = calculateGenerationCredits(selectedType, selectedFiles.length, qualityMode, category);
+  const proSurcharge = calculateProQualitySurcharge(selectedType, selectedFiles.length, category);
+  // A clothing Kit needs front + back photos (the server rejects fewer).
+  const minPhotos = minPhotosFor(category, selectedType);
+  const needsMorePhotos = selectedFiles.length > 0 && selectedFiles.length < minPhotos;
+  const filledFeatures = cleanFeatures(features);
+  // Electronics: feature panels print the seller's own words, so at least one is required.
+  const featuresMissing = category === "electronics" && filledFeatures.length === 0;
   const sellingExceedsMrp = !!mrp && !!sellingPrice && parseFloat(sellingPrice) > parseFloat(mrp);
   const priceErrorMessage = isHi ? "बिक्री मूल्य MRP से ज़्यादा नहीं हो सकता" : "Selling price can't be higher than MRP";
 
@@ -164,37 +193,56 @@ export default function GeneratePage() {
     } else if (!resumeId && searchParams.get("sample") === "1") {
       // "Try with a sample photo" links: preload the bundled sample.
       void handleUseSample();
+    } else if (!resumeId) {
+      // "Start with a category" links from the dashboard: /app/generate?category=clothing
+      const fromUrl = searchParams.get("category");
+      if (fromUrl === "clothing" || fromUrl === "jewellery" || fromUrl === "electronics" || fromUrl === "general") {
+        setCategory(fromUrl);
+      }
     }
     // Run once on mount only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Shared helper to add valid image files
-  const addFiles = (files: File[]) => {
-    const isImage = (f: File) => ALLOWED_TYPES.includes(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name);
-    const validFiles = files.filter((f) => isImage(f) && f.size <= MAX_UPLOAD_BYTES);
+  // Shared helper to add valid image files. Every photo is first normalized in the browser
+  // (HEIC/AVIF/BMP/GIF… -> JPEG) so previews render everywhere and uploads are smaller.
+  const addFiles = async (files: File[]) => {
+    const validFiles = files.filter((f) => looksLikeImage(f) && f.size <= MAX_UPLOAD_BYTES);
     if (validFiles.length < files.length) {
       toast.error(
         isHi
-          ? "कुछ फ़ाइलें छोड़ दी गईं: सिर्फ़ JPG, PNG, WEBP या HEIC फ़ोटो, अधिकतम 10MB।"
-          : "Some files were skipped: only JPG, PNG, WEBP or HEIC photos up to 10MB."
+          ? "कुछ फ़ाइलें छोड़ दी गईं: सिर्फ़ फ़ोटो (JPG, PNG, WEBP, HEIC, AVIF…), अधिकतम 10MB।"
+          : "Some files were skipped: only photos (JPG, PNG, WEBP, HEIC, AVIF…) up to 10MB."
       );
     }
     if (!validFiles.length) return;
-    const newItems = validFiles.map((f) => ({
+
+    const typeAtPick = selectedType;
+    const toPrepare = typeAtPick === "listing_product" ? validFiles.slice(0, 1) : validFiles.slice(0, 5);
+    setIsPreparing(true);
+    const prepared: File[] = [];
+    try {
+      // One at a time: decoding several 12MP HEICs in parallel can exhaust a phone's memory.
+      for (const f of toPrepare) prepared.push(await normalizeImage(f));
+    } finally {
+      setIsPreparing(false);
+    }
+    const newItems = prepared.map((f) => ({
       file: f,
       preview: URL.createObjectURL(f),
     }));
 
-    if (selectedType === "listing_product") {
+    const prev = selectedFilesRef.current;
+    if (typeAtPick === "listing_product") {
+      prev.forEach((item) => URL.revokeObjectURL(item.preview));
       setSelectedFiles([newItems[0]!]);
     } else {
-      setSelectedFiles((prev) => {
-        if (prev.length + newItems.length > 5) {
-          toast.info(isHi ? "एक किट में ज़्यादा से ज़्यादा 5 फ़ोटो रखी गई हैं।" : "A kit takes up to 5 photos; the first 5 were kept.");
-        }
-        return [...prev, ...newItems].slice(0, 5);
-      });
+      const merged = [...prev, ...newItems];
+      if (merged.length > 5 || validFiles.length > 5) {
+        toast.info(isHi ? "एक किट में ज़्यादा से ज़्यादा 5 फ़ोटो रखी गई हैं।" : "A kit takes up to 5 photos; the first 5 were kept.");
+      }
+      merged.slice(5).forEach((item) => URL.revokeObjectURL(item.preview));
+      setSelectedFiles(merged.slice(0, 5));
     }
   };
 
@@ -208,7 +256,7 @@ export default function GeneratePage() {
   // Handle image files selection
   const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) {
-      addFiles(Array.from(e.target.files));
+      void addFiles(Array.from(e.target.files));
     }
     // Always reset the input's value so selecting the exact same file again triggers onChange
     e.target.value = "";
@@ -249,6 +297,7 @@ export default function GeneratePage() {
       selectedFiles.forEach((it) => URL.revokeObjectURL(it.preview));
       if (fileInputRef.current) fileInputRef.current.value = "";
       setSelectedType("listing_product");
+      setCategory("general");
       setSelectedFiles([{ file, preview: URL.createObjectURL(file) }]);
       toast.success(
         isHi ? "सैंपल फ़ोटो लोड हो गई — अब जनरेट करें!" : "Sample photo loaded — try generating it!"
@@ -264,6 +313,10 @@ export default function GeneratePage() {
       toast.error(isHi ? "कम से कम एक प्रोडक्ट फ़ोटो डालें" : "Please add at least one product photo");
       return;
     }
+    if (selectedFiles.length < minPhotos) {
+      toast.error(morePhotosMessage);
+      return;
+    }
 
     setIsUploading(true);
     setUploadProgress(0);
@@ -275,7 +328,8 @@ export default function GeneratePage() {
 
         // 1. Compress/resize in the browser first (saves the user's data and
         //    speeds up slow mobile connections). Falls back to the original on
-        //    failure, and passes HEIC through untouched.
+        //    failure. HEIC was already converted to JPEG when picked (addFiles);
+        //    if that failed it is uploaded as-is and the server converts it.
         const fileToUpload = await compressImage(item.file);
         const contentType = fileToUpload.type || "image/jpeg";
 
@@ -313,8 +367,7 @@ export default function GeneratePage() {
       setStep(2);
       toast.success(isHi ? "फ़ोटो अपलोड हो गईं!" : "Photos uploaded!");
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "फ़ोटो अपलोड नहीं हो सकीं" : "Failed to upload photos"));
-      captureError(err, { where: "handleProceedToDetails", type: selectedType });
+      toast.error(userErrorMessage(err, isHi ? "फ़ोटो अपलोड नहीं हो सकीं" : "Failed to upload photos", { where: "handleProceedToDetails", type: selectedType, category }));
     } finally {
       setIsUploading(false);
     }
@@ -331,6 +384,12 @@ export default function GeneratePage() {
     }
     if (sellingExceedsMrp) {
       toast.error(priceErrorMessage);
+      return;
+    }
+    if (featuresMissing) {
+      setFeaturesError(true);
+      document.getElementById("gen-feature-0")?.focus();
+      toast.error(featuresMissingMessage);
       return;
     }
 
@@ -353,7 +412,18 @@ export default function GeneratePage() {
         creditsNeeded,
         keepWear,
         qualityMode,
+        category,
       });
+
+      // Exactly the CategoryDetails contract; omitted for "general" (= today's behaviour).
+      const categoryDetails: CategoryDetails | undefined =
+        category === "clothing"
+          ? { category, clothing: { ...clothing, garmentType: clothing.garmentType?.trim() || undefined } }
+          : category === "jewellery"
+            ? { category, jewellery }
+            : category === "electronics"
+              ? { category, electronics: { features: filledFeatures } }
+              : undefined;
 
       const genRes = await startGenerationMutation.mutateAsync({
         listingObjectId: activeListingId,
@@ -368,6 +438,7 @@ export default function GeneratePage() {
         ctaText: ctaText.trim() || undefined,
         keepWear,
         qualityMode,
+        ...(categoryDetails ? { categoryDetails } : {}),
       });
 
       // Generation successfully queued on server! Reflect in URL so user can safely refresh to resume
@@ -387,11 +458,11 @@ export default function GeneratePage() {
     } catch (err: any) {
       trackEvent("listing_generation_failed", {
         listingId: activeListingId,
-        error: err.message,
+        errorCode: err?.data?.code,
       });
       // Clean up URL so refresh cannot get stuck in progress for a job that never started
       router.replace("/app/generate");
-      toast.error(err.message || (isHi ? "जेनरेशन शुरू नहीं हो सका" : "Failed to start generation"));
+      toast.error(userErrorMessage(err, isHi ? "जेनरेशन शुरू नहीं हो सका" : "Failed to start generation", { listingId: activeListingId, action: "start_generation" }));
       setStatusPollingReady(false);
       setStep(2);
       utils.user.getCreditBalance.invalidate();
@@ -401,7 +472,7 @@ export default function GeneratePage() {
   // Monitor BullMQ worker image & SEO text generation status in Step 3
   useEffect(() => {
     if (step === 3 && getStatusQuery.data) {
-      const { status, errorMessage, aiGeneratedText } = getStatusQuery.data;
+      const { status, errorCode, aiGeneratedText } = getStatusQuery.data;
       setImageGenStatus(status);
 
       if (aiGeneratedText) {
@@ -430,7 +501,7 @@ export default function GeneratePage() {
       } else if (status === "failed") {
         trackEvent("listing_generation_failed", {
           listingId: activeListingId,
-          error: errorMessage,
+          errorCode,
         });
         Promise.allSettled([
           utils.credits.getBalance.invalidate(),
@@ -484,7 +555,7 @@ export default function GeneratePage() {
       ]);
       toast.success(isHi ? "जनरेशन फिर से शुरू हो गया" : "Generation restarted");
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "फिर से शुरू नहीं हो सका" : "Couldn't restart generation"));
+      toast.error(userErrorMessage(err, isHi ? "फिर से शुरू नहीं हो सका" : "Couldn't restart generation", { listingId: activeListingId, action: "retry_generation" }));
     }
   };
 
@@ -522,7 +593,7 @@ export default function GeneratePage() {
       await downloadFile(res.downloadUrl, "listing-bundle.zip");
       toast.success(isHi ? "डाउनलोड पूरा हुआ!" : "Download complete!");
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "ZIP नहीं बन सका" : "Failed to create bundle"));
+      toast.error(userErrorMessage(err, isHi ? "ZIP नहीं बन सका" : "Failed to create bundle", { listingId: activeListingId, action: "download_bundle" }));
     }
   };
 
@@ -548,7 +619,7 @@ export default function GeneratePage() {
       // Refetch result
       getResultQuery.refetch();
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "री-एडिट नहीं हो सका" : "Failed to re-edit image"));
+      toast.error(userErrorMessage(err, isHi ? "री-एडिट नहीं हो सका" : "Failed to re-edit image", { listingId: activeListingId, action: "re_edit" }));
     } finally {
       setIsReEditing(false);
     }
@@ -566,6 +637,30 @@ export default function GeneratePage() {
 
   const genInfo = getStatusQuery.data;
 
+  const morePhotosMessage = isHi
+    ? "पीछे की फ़ोटो भी डालें: कपड़ों की किट के लिए आगे + पीछे, 2 फ़ोटो चाहिए।"
+    : "Add the BACK photo too: a clothing kit needs 2 photos, front + back.";
+  const featuresMissingMessage = isHi
+    ? "जेनरेट करने के लिए कम से कम 1 फ़ीचर लिखें।"
+    : "Add at least 1 feature to generate.";
+  const isKit = selectedType === "listing_kit";
+  // What each selected photo is used as (shown on the thumbnails).
+  const slotLabel = (index: number): string => {
+    if (category === "clothing" || category === "electronics") {
+      if (index === 0) return isHi ? "आगे" : "Front";
+      if (index === 1 && isKit) return isHi ? "पीछे" : "Back";
+      return isHi ? "अतिरिक्त" : "Extra";
+    }
+    return `#${index + 1}`;
+  };
+  // Empty "Back" slot nudges for clothing (needed) and electronics (optional) kits.
+  const backSlot =
+    isKit && selectedFiles.length === 1 && (category === "clothing" || category === "electronics")
+      ? category === "clothing"
+        ? isHi ? "पीछे (ज़रूरी)" : "Back (needed)"
+        : isHi ? "पीछे (वैकल्पिक)" : "Back (optional)"
+      : null;
+
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
       <InsufficientCreditsDialog
@@ -580,7 +675,7 @@ export default function GeneratePage() {
       <div className="border-b border-border/40 pb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-serif font-black tracking-tight flex items-center gap-2 text-foreground">
+            <h1 className="text-2xl sm:text-3xl font-serif font-black tracking-tight flex items-center gap-2 text-foreground">
               <Sparkles className="h-6 w-6 text-primary" />
               {isHi ? "AI स्टूडियो लिस्टिंग जनरेटर" : "AI Studio Listing Generator"}
             </h1>
@@ -591,7 +686,7 @@ export default function GeneratePage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold" aria-label={isHi ? "चरण" : "Steps"}>
             {[
               { num: 1, label: isHi ? "अपलोड" : "Upload" },
               { num: 2, label: isHi ? "विवरण" : "Details" },
@@ -667,8 +762,8 @@ export default function GeneratePage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {isHi
-                      ? "1 फ़ोन फ़ोटो अपलोड करें। 2 स्टूडियो वेरिएशन (प्योर व्हाइट + लक्ज़री पोडियम), मार्केटप्लेस कॉपी और स्टोरी कार्ड्स तैयार करता है।"
-                      : "Upload 1 photo. Generates 2 studio photo variations (1 Pure White + 1 Luxury Studio), marketplace catalog copy, and social cards."}
+                      ? "1 फ़ोन फ़ोटो अपलोड करें। 2 स्टूडियो फ़ोटो (प्योर व्हाइट + आपके प्रोडक्ट के हिसाब से दूसरी फ़ोटो), मार्केटप्लेस कॉपी और स्टोरी कार्ड्स तैयार करता है।"
+                      : "Upload 1 photo. Generates 2 studio photos (1 Pure White + 1 shot that suits your product), marketplace catalog copy, and social cards."}
                   </p>
                 </div>
               </CardContent>
@@ -700,20 +795,59 @@ export default function GeneratePage() {
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-base">{isHi ? "फुल लिस्टिंग किट" : "Full Listing Kit"}</h3>
                     <Badge variant="secondary" className="text-xs font-bold">
-                      {isHi
-                        ? `${calculateGenerationCredits("listing_kit", 1)}–${calculateGenerationCredits("listing_kit", 5)} क्रेडिट्स`
-                        : `${calculateGenerationCredits("listing_kit", 1)}–${calculateGenerationCredits("listing_kit", 5)} Credits`}
+                      {(() => {
+                        // Category kits are a flat price; the general kit depends on the photo count.
+                        const lo = calculateGenerationCredits("listing_kit", 1, "standard", category);
+                        const hi = calculateGenerationCredits("listing_kit", 5, "standard", category);
+                        const range = lo === hi ? `${lo}` : `${lo}–${hi}`;
+                        return isHi ? `${range} क्रेडिट्स` : `${range} Credits`;
+                      })()}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {isHi
-                      ? "1 से 5 फ़ोटो (3+ बेहतर: अलग कोण, क्लोज़-अप, फैब्रिक) डालें। अमेज़ॅन और फ्लिपकार्ट व्हाइट बैकग्राउंड के साथ पूरा किट बनाएं।"
-                      : "Add 1 to 5 photos (3+ works best: angles, close-ups, fabric). Generates a complete catalog suite with pure white Amazon/Flipkart outputs."}
+                    {category === "general"
+                      ? isHi
+                        ? "1 से 5 फ़ोटो (3+ बेहतर: अलग कोण, क्लोज़-अप, फैब्रिक) डालें। अमेज़ॅन और फ्लिपकार्ट व्हाइट बैकग्राउंड के साथ पूरा किट बनाएं।"
+                        : "Add 1 to 5 photos (3+ works best: angles, close-ups, fabric). Generates a complete catalog suite with pure white Amazon/Flipkart outputs."
+                      : isHi
+                        ? `${categoryLabel(category, true)} के लिए 6 फ़ोटो का पूरा सेट, फ़ोटो कितनी भी हों (${category === "clothing" ? "2" : "1"} से 5)। अमेज़ॅन/फ्लिपकार्ट व्हाइट फ़ोटो सहित।`
+                        : `A full 6-image set made for ${categoryLabel(category, false).toLowerCase()}, from ${category === "clothing" ? "2" : "1"} to 5 photos. Includes pure white Amazon/Flipkart shots.`}
                   </p>
                 </div>
               </CardContent>
             </Card>
           </div>
+
+          {/* What are you selling? (default "General" = unchanged behaviour) */}
+          <CategoryPicker value={category} onChange={setCategory} isHi={isHi} />
+
+          {/* How to shoot it, for this category + type */}
+          <PhotoGuide category={category} type={selectedType} isHi={isHi} />
+
+          {/* Hidden file inputs live OUTSIDE the dropzone: a click on the camera input used to
+              bubble up to the dropzone's onClick and open the gallery picker instead. */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            // "image/*" (not an explicit image/heic list): Safari 17 renames files when HEIC is listed.
+            accept="image/*"
+            multiple={selectedType === "listing_kit"}
+            onChange={handleFilesSelected}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          {/* Opens the phone camera directly (rear camera) */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleFilesSelected}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
 
           {/* Upload Dropzone */}
           <div
@@ -739,46 +873,35 @@ export default function GeneratePage() {
               e.preventDefault();
               setIsDragging(false);
               if (e.dataTransfer.files?.length) {
-                addFiles(Array.from(e.dataTransfer.files));
+                void addFiles(Array.from(e.dataTransfer.files));
                 if (fileInputRef.current) fileInputRef.current.value = "";
               }
             }}
-            className={`group relative cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition-all space-y-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+            className={`group relative cursor-pointer rounded-2xl border-2 border-dashed p-6 sm:p-10 text-center transition-all space-y-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
               isDragging
                 ? "border-primary bg-primary/10 shadow-inner"
                 : "border-border/80 hover:border-primary/80 bg-muted/20 hover:bg-primary/5"
             }`}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-              multiple={selectedType === "listing_kit"}
-              onChange={handleFilesSelected}
-              className="hidden"
-            />
-            {/* Opens the phone camera directly (rear camera) */}
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleFilesSelected}
-              className="hidden"
-            />
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary group-hover:scale-110 transition-transform">
-              <Upload className="h-8 w-8" />
+              {isPreparing ? <Loader2 className="h-8 w-8 animate-spin" /> : <Upload className="h-8 w-8" />}
             </div>
             <div className="space-y-1">
               <h4 className="text-lg font-bold">
                 {selectedType === "listing_product"
                   ? isHi ? "1 उत्पाद फ़ोटो अपलोड करें" : "Upload 1 Product Photo"
-                  : isHi ? "3 से 5 उत्पाद फ़ोटो अपलोड करें" : "Upload 3 to 5 Product Photos"}
+                  : category === "clothing"
+                    ? isHi ? "2 से 5 फ़ोटो अपलोड करें (आगे + पीछे)" : "Upload 2 to 5 Photos (front + back)"
+                    : category === "electronics"
+                      ? isHi ? "1 से 5 फ़ोटो अपलोड करें (आगे, फिर पीछे)" : "Upload 1 to 5 Photos (front, then back)"
+                      : isHi ? "3 से 5 उत्पाद फ़ोटो अपलोड करें" : "Upload 3 to 5 Product Photos"}
               </h4>
               <p className="text-xs text-muted-foreground">
-                {isHi
-                  ? "फ़ोन कैमरे से ली गई फ़ोटो यहाँ खींचकर छोड़ें या फ़ाइल चुनें (JPG, PNG, WEBP, HEIC अधिकतम 10MB)"
-                  : "Drag and drop raw camera photos here, or click to browse (JPG, PNG, WEBP, HEIC up to 10MB)"}
+                {isPreparing
+                  ? isHi ? "फ़ोटो तैयार हो रही हैं…" : "Preparing your photos…"
+                  : isHi
+                    ? "फ़ोन कैमरे से ली गई फ़ोटो यहाँ खींचकर छोड़ें या फ़ाइल चुनें (JPG, PNG, WEBP, HEIC, AVIF… अधिकतम 10MB)"
+                    : "Drag and drop raw camera photos here, or click to browse (JPG, PNG, WEBP, HEIC, AVIF… up to 10MB)"}
               </p>
             </div>
           </div>
@@ -834,18 +957,39 @@ export default function GeneratePage() {
                         removeFile(index);
                       }}
                       aria-label={isHi ? `फ़ोटो ${index + 1} हटाएँ` : `Remove photo ${index + 1}`}
-                      className="absolute top-1.5 right-1.5 h-8 w-8 rounded-full bg-black/70 text-white flex items-center justify-center transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100"
+                      className="absolute top-0 right-0 h-11 w-11 flex items-center justify-center transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
                     >
-                      <X className="h-4 w-4" aria-hidden="true" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white">
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </span>
                     </button>
                     <div className="absolute bottom-1.5 left-1.5">
                       <Badge variant="secondary" className="text-xs px-1.5 py-0">
-                        #{index + 1}
+                        {slotLabel(index)}
                       </Badge>
                     </div>
                   </div>
                 ))}
+                {backSlot && (
+                  <button
+                    type="button"
+                    onClick={openFilePicker}
+                    className={`flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      category === "clothing"
+                        ? "border-primary/60 bg-primary/5 text-primary"
+                        : "border-border/80 text-muted-foreground hover:border-primary/60"
+                    }`}
+                  >
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                    {backSlot}
+                  </button>
+                )}
               </div>
+              {needsMorePhotos && (
+                <p role="alert" className="text-sm font-medium text-destructive">
+                  {morePhotosMessage}
+                </p>
+              )}
             </div>
           )}
 
@@ -860,13 +1004,20 @@ export default function GeneratePage() {
             </div>
           )}
 
-          {/* Action Button */}
-          <div className="flex justify-end pt-4">
+          {/* Action Button (sticky above the mobile tab bar; the bottom padding keeps it clear of
+              the tab bar's raised "Create" button) */}
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex items-center justify-between gap-3 border-t border-border/60 bg-background/95 px-4 pb-7 pt-3 backdrop-blur sm:-mx-6 sm:px-6 md:static md:mx-0 md:justify-end md:border-0 md:bg-transparent md:px-0 md:pb-0 md:pt-4 md:backdrop-blur-none">
+            {selectedFiles.length > 0 && (
+              <span className="flex shrink-0 items-center gap-1 text-sm font-bold text-primary md:hidden">
+                <Coins className="h-4 w-4" aria-hidden="true" />
+                {isHi ? `${creditsNeeded} क्रेडिट` : `${creditsNeeded} credits`}
+              </span>
+            )}
             <Button
               size="lg"
-              disabled={selectedFiles.length === 0 || isUploading}
+              disabled={selectedFiles.length === 0 || isUploading || isPreparing || needsMorePhotos}
               onClick={handleProceedToDetails}
-              className="font-bold bg-primary hover:bg-primary/90 text-primary-foreground gap-2 px-8 rounded-xl shadow-md transition-all active:scale-[0.98]"
+              className="h-12 flex-1 font-bold bg-primary hover:bg-primary/90 text-primary-foreground gap-2 px-8 rounded-xl shadow-md transition-all active:scale-[0.98] md:flex-none"
             >
               {isUploading ? (
                 <>
@@ -886,14 +1037,17 @@ export default function GeneratePage() {
       {/* ================= STEP 2: DETAILS FORM ================= */}
       {step === 2 && (
         <div className="space-y-6 max-w-3xl mx-auto">
-          <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 flex items-center justify-between">
+          <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
-              <Sparkles className="h-5 w-5 text-primary" />
+              <Sparkles className="h-5 w-5 shrink-0 text-primary" />
               <div>
                 <span className="text-sm font-bold block">
                   {selectedType === "listing_product"
                     ? isHi ? `क्विक स्टूडियो जेनरेशन (${creditsNeeded} क्रेडिट्स)` : `Quick Studio Generate (${creditsNeeded} Credits)`
                     : isHi ? `फुल लिस्टिंग किट (${creditsNeeded} क्रेडिट्स)` : `Full Listing Kit (${creditsNeeded} Credits)`}
+                  {category !== "general" && (
+                    <span className="ml-1.5 font-semibold text-primary">· {categoryLabel(category, isHi)}</span>
+                  )}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {isHi
@@ -933,6 +1087,31 @@ export default function GeneratePage() {
                 </p>
               )}
             </div>
+
+            {/* Category details (chips; sensible defaults are preselected) */}
+            {category === "clothing" && (
+              <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                <ClothingForm value={clothing} onChange={setClothing} isHi={isHi} />
+              </div>
+            )}
+            {category === "jewellery" && (
+              <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                <JewelleryForm value={jewellery} onChange={setJewellery} isHi={isHi} />
+              </div>
+            )}
+            {category === "electronics" && (
+              <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                <ElectronicsForm
+                  features={features}
+                  onChange={(next) => {
+                    setFeatures(next);
+                    if (cleanFeatures(next).length > 0) setFeaturesError(false);
+                  }}
+                  isHi={isHi}
+                  showError={featuresError}
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
@@ -1048,9 +1227,14 @@ export default function GeneratePage() {
                   onCheckedChange={(v) => setKeepWear(v === true)}
                   className="mt-0.5"
                 />
-                <span className="space-y-1">
-                  <span className="block text-sm font-bold text-foreground">
-                    {isHi ? "इस्तेमाल के निशान रखें" : "Keep signs of use"}
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="flex items-center justify-between gap-2 text-sm font-bold text-foreground">
+                    <span>{isHi ? "इस्तेमाल के निशान रखें" : "Keep signs of use"}</span>
+                    <HelpTip label={isHi ? "इस्तेमाल के निशान रखें: यह क्या है?" : "What is Keep signs of use?"}>
+                      {isHi
+                        ? "पुराने सामान के लिए चालू करें: खरोंच और घिसाव मिटाए नहीं जाएँगे, न बढ़ाए जाएँगे, बिल्कुल फ़ोटो जैसे रहेंगे।"
+                        : "Turn on for used items: scratches and wear are kept exactly as in your photo, not removed and not exaggerated."}
+                    </HelpTip>
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {isHi
@@ -1072,9 +1256,16 @@ export default function GeneratePage() {
                   onCheckedChange={(v) => setQualityMode(v === true ? "pro" : "standard")}
                   className="mt-0.5"
                 />
-                <span className="space-y-1">
-                  <span className="block text-sm font-bold text-foreground">
-                    {isHi ? `प्रो क्वालिटी (+${proSurcharge} क्रेडिट)` : `Pro quality (+${proSurcharge} ${proSurcharge === 1 ? "credit" : "credits"})`}
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="flex items-center justify-between gap-2 text-sm font-bold text-foreground">
+                    <span>
+                      {isHi ? `प्रो क्वालिटी (+${proSurcharge} क्रेडिट)` : `Pro quality (+${proSurcharge} ${proSurcharge === 1 ? "credit" : "credits"})`}
+                    </span>
+                    <HelpTip label={isHi ? "प्रो क्वालिटी: यह क्या है?" : "What is Pro quality?"}>
+                      {isHi
+                        ? "प्रो सफ़ेद बैकग्राउंड वाली मुख्य फ़ोटो को ज़्यादा शार्प (2K) बनाता है और उन्हें एक अतिरिक्त क्वालिटी-चेक देता है।"
+                        : "Pro makes the main white-background photos sharper (2K) and gives them one extra quality-check attempt."}
+                    </HelpTip>
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {isHi
@@ -1102,30 +1293,53 @@ export default function GeneratePage() {
             </div>
           </div>
 
-          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-            <Button variant="ghost" onClick={() => setStep(1)} className="rounded-xl">
+          {/* What the seller gets for the price, before paying */}
+          <ShotPreview
+            category={category}
+            type={selectedType}
+            photoCount={selectedFiles.length}
+            featureCount={filledFeatures.length}
+            credits={creditsNeeded}
+            isPro={qualityMode === "pro"}
+            isHi={isHi}
+          />
+
+          {/* Generate (sticky above the mobile tab bar) */}
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-col gap-3 border-t border-border/60 bg-background/95 px-4 pb-7 pt-3 backdrop-blur sm:-mx-6 sm:px-6 md:static md:mx-0 md:flex-row md:items-center md:justify-between md:border-0 md:bg-transparent md:px-0 md:pb-0 md:pt-2 md:backdrop-blur-none">
+            <Button variant="ghost" onClick={() => setStep(1)} className="hidden rounded-xl md:inline-flex">
               {isHi ? "← वापस फ़ोटो पर" : "← Back to Photos"}
             </Button>
-            <div className="flex flex-col items-stretch gap-1.5 sm:items-end">
+            <div className="flex flex-col items-stretch gap-1.5 md:items-end">
               <Button
                 size="lg"
                 onClick={handleStartGeneration}
+                disabled={featuresMissing}
+                aria-describedby={featuresMissing ? "gen-disabled-reason" : undefined}
                 className="h-12 font-bold gap-2 px-8 rounded-xl shadow-md transition-all active:scale-[0.98]"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 {isHi ? `जेनरेट करें · ${creditsNeeded} क्रेडिट` : `Generate · ${creditsNeeded} credits`}
               </Button>
-              <span className="text-center text-xs text-muted-foreground sm:text-right">
-                {balance >= creditsNeeded
-                  ? isHi
-                    ? `इसके बाद बचेंगे: ${balance - creditsNeeded} क्रेडिट`
-                    : `Balance after: ${balance - creditsNeeded} credits`
-                  : isHi
-                    ? `आपके पास ${balance} क्रेडिट हैं — ${creditsNeeded - balance} और चाहिए`
-                    : `You have ${balance} credits — ${creditsNeeded - balance} more needed`}
-              </span>
+              {featuresMissing ? (
+                <span id="gen-disabled-reason" className="text-center text-xs font-medium text-destructive md:text-right">
+                  {featuresMissingMessage}
+                </span>
+              ) : (
+                <span className="text-center text-xs text-muted-foreground md:text-right">
+                  {balance >= creditsNeeded
+                    ? isHi
+                      ? `इसके बाद बचेंगे: ${balance - creditsNeeded} क्रेडिट`
+                      : `Balance after: ${balance - creditsNeeded} credits`
+                    : isHi
+                      ? `आपके पास ${balance} क्रेडिट हैं — ${creditsNeeded - balance} और चाहिए`
+                      : `You have ${balance} credits — ${creditsNeeded - balance} more needed`}
+                </span>
+              )}
             </div>
           </div>
+          <Button variant="ghost" onClick={() => setStep(1)} className="h-11 w-full rounded-xl md:hidden">
+            {isHi ? "← वापस फ़ोटो पर" : "← Back to Photos"}
+          </Button>
         </div>
       )}
 
@@ -1228,6 +1442,7 @@ export default function GeneratePage() {
               isHi={isHi}
               status={imageGenStatus}
               info={genInfo}
+              errorCode={genInfo?.errorCode ?? null}
               isRetrying={retryMutation.isPending}
               onRetry={handleRetryGeneration}
               onEditDetails={handleEditDetails}

@@ -38,7 +38,7 @@ import { copyToClipboard } from "~/lib/clipboard";
 import { variationLabel } from "~/lib/variation-labels";
 import { CopyButton } from "~/components/common/CopyButton";
 import { ShareButton } from "~/components/common/ShareButton";
-import { trackEvent } from "~/lib/analytics";
+import { trackEvent, userErrorMessage } from "~/lib/analytics";
 import { trpc } from "~/trpc/client";
 import { Loader2 } from "lucide-react";
 
@@ -62,6 +62,9 @@ export function ListingDeliverablesTabs({
   const text = listing.aiGeneratedText;
   const utils = trpc.useUtils();
   const [renderingTemplateId, setRenderingTemplateId] = useState<string | null>(null);
+  // Card source picker: which generated image the cards are made from.
+  const [renderingSourceId, setRenderingSourceId] = useState<string | null>(null);
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
 
   const undoReEditMutation = trpc.generate.undoReEdit.useMutation({
     onSuccess: () => {
@@ -69,7 +72,9 @@ export function ListingDeliverablesTabs({
       utils.listing.getById.invalidate({ id: listingId });
     },
     onError: (err) => {
-      toast.error(err.message || (isHi ? "वापस लाने में विफल" : "Could not undo"));
+      toast.error(
+        userErrorMessage(err, isHi ? "वापस लाने में विफल" : "Could not undo", { listingId, action: "undo_re_edit" })
+      );
     },
   });
 
@@ -81,15 +86,22 @@ export function ListingDeliverablesTabs({
           : "Cards successfully rendered in selected festival style!"
       );
       utils.listing.getById.invalidate({ id: listingId });
+      utils.generate.getResult.invalidate({ listingObjectId: listingId });
       setRenderingTemplateId(null);
+      setRenderingSourceId(null);
     },
     onError: (err) => {
       toast.error(
-        isHi
-          ? `कार्ड तैयार करने में त्रुटि: ${err.message}`
-          : `Failed to render cards: ${err.message}`
+        userErrorMessage(
+          err,
+          isHi
+            ? "कार्ड तैयार नहीं हो सके। कृपया फिर से कोशिश करें।"
+            : "Couldn't render the cards. Please try again.",
+          { listingId, action: "regenerate_cards" }
+        )
       );
       setRenderingTemplateId(null);
+      setRenderingSourceId(null);
     },
   });
 
@@ -105,6 +117,28 @@ export function ListingDeliverablesTabs({
     });
   };
 
+  // Active generated images, and the one the cards are made from. Mirrors pickCardSourceImage on
+  // the server: the seller's pick (while still active), else the white studio shot, else the first.
+  const activeImages: any[] = (listing.generatedImages || []).filter((img: any) => img.isLatest !== false);
+  const cardSourceImage: any =
+    (listing.cardSourceImageId &&
+      activeImages.find((img) => String(img._id) === String(listing.cardSourceImageId))) ||
+    activeImages.find((img) => img.variationType === "studio_white") ||
+    activeImages[0];
+  const cardSourceId: string | null = cardSourceImage?._id ? String(cardSourceImage._id) : null;
+
+  const handleMakeCardsFrom = (img: any) => {
+    if (!img?._id || regenerateCardsMutation.isPending) return;
+    setSourcePickerOpen(false);
+    setRenderingSourceId(String(img._id));
+    toast.info(isHi ? "इस फ़ोटो से कार्ड बन रहे हैं…" : "Making cards from this image…");
+    trackEvent("cards_source_changed", { listingId, variationType: img.variationType });
+    regenerateCardsMutation.mutate({
+      listingObjectId: listingId,
+      sourceImageId: String(img._id),
+    });
+  };
+
   const handleDownload = useCallback((url: string, filename: string) => {
     trackEvent("listing_downloaded", { filename, listingId });
     downloadFile(url, filename)
@@ -112,7 +146,7 @@ export function ListingDeliverablesTabs({
         toast.success(isHi ? "डाउनलोड पूरा!" : "Download complete!");
       })
       .catch((err) => {
-        toast.error(isHi ? "डाउनलोड विफल रहा" : "Download failed");
+        toast.error(userErrorMessage(err, isHi ? "डाउनलोड विफल रहा" : "Download failed", { listingId, action: "download", filename }));
       });
   }, [isHi, listingId]);
 
@@ -169,6 +203,7 @@ export function ListingDeliverablesTabs({
               imageUrls={studioImageUrls}
               caption={text?.whatsappCaption}
               fileBaseName={listing.userTitle}
+              listingId={String(listingId)}
               isHi={isHi}
               size="default"
               onShared={() => trackEvent("listing_copied", { label: "share_photos", listingId })}
@@ -255,7 +290,8 @@ export function ListingDeliverablesTabs({
                       {isHi ? "वापस लें" : "Undo"}
                     </Button>
                   ) : null}
-                  {onReEditClick ? (
+                  {/* Built by code from other photos / the seller's feature text: can't be re-edited */}
+                  {img.variationType === "front_back_composite" || img.variationType === "feature_panel" ? null : onReEditClick ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -281,6 +317,31 @@ export function ListingDeliverablesTabs({
                   </Button>
                 </div>
               </CardContent>
+              {listingId && img._id && (
+                <div className="border-t border-border/40 px-3.5 py-1.5">
+                  {cardSourceId === String(img._id) ? (
+                    <span className="flex min-h-11 items-center gap-1.5 text-xs font-semibold text-success">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isHi ? "कार्ड इसी फ़ोटो से बने हैं" : "Your cards use this image"}
+                    </span>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={regenerateCardsMutation.isPending}
+                      onClick={() => handleMakeCardsFrom(img)}
+                      className="h-11 w-full justify-start gap-1.5 px-0 text-xs font-semibold text-primary hover:bg-transparent hover:text-primary/80"
+                    >
+                      {renderingSourceId === String(img._id) ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {isHi ? "इस फ़ोटो से कार्ड बनाएँ" : "Make cards from this image"}
+                    </Button>
+                  )}
+                </div>
+              )}
             </Card>
           ))}
         </div>
@@ -441,6 +502,7 @@ export function ListingDeliverablesTabs({
                 imageUrls={studioImageUrls}
                 caption={text?.whatsappCaption}
                 fileBaseName={listing.userTitle}
+                listingId={String(listingId)}
                 isHi={isHi}
                 onShared={() => trackEvent("listing_copied", { label: "share_whatsapp", listingId })}
                 className="h-9 text-xs bg-whatsapp text-whatsapp-foreground hover:bg-whatsapp/90"
@@ -521,6 +583,79 @@ export function ListingDeliverablesTabs({
               {isHi ? "1:1 · 4:5 · 9:16 फ़ॉर्मैट्स" : "1:1 · 4:5 · 9:16 Formats"}
             </Badge>
           </div>
+
+          {/* Which photo the cards are made from (tap to change) */}
+          {activeImages.length > 1 && listingId && (
+            <div className="flex items-center gap-3 rounded-xl border border-border/60 bg-card p-3">
+              {cardSourceImage?.url && (
+                <img
+                  src={cardSourceImage.url}
+                  alt=""
+                  className="h-14 w-14 shrink-0 rounded-lg border border-border/60 bg-muted object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-muted-foreground">{isHi ? "कार्ड की फ़ोटो" : "Card photo"}</p>
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {cardSourceImage ? variationLabel(cardSourceImage.variationType, isHi) : ""}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={regenerateCardsMutation.isPending}
+                onClick={() => setSourcePickerOpen(true)}
+                className="h-11 shrink-0 gap-1.5 text-xs font-semibold"
+              >
+                {renderingSourceId ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                {isHi ? "फ़ोटो बदलें" : "Change photo"}
+              </Button>
+            </div>
+          )}
+
+          <Dialog open={sourcePickerOpen} onOpenChange={setSourcePickerOpen}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>{isHi ? "कार्ड किस फ़ोटो से बनें?" : "Make the cards from which image?"}</DialogTitle>
+                <DialogDescription>
+                  {isHi
+                    ? "फ़ोटो चुनें, तीनों कार्ड उसी से दोबारा बनेंगे। कोई क्रेडिट नहीं लगेगा।"
+                    : "Pick an image and all three cards are re-made from it. No credits used."}
+                </DialogDescription>
+              </DialogHeader>
+              <div role="radiogroup" aria-label={isHi ? "कार्ड की फ़ोटो" : "Card photo"} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {activeImages.map((img: any, idx: number) => {
+                  const id = String(img._id);
+                  const isSource = id === cardSourceId;
+                  return (
+                    <button
+                      key={id || idx}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSource}
+                      disabled={regenerateCardsMutation.isPending}
+                      onClick={() => (isSource ? setSourcePickerOpen(false) : handleMakeCardsFrom(img))}
+                      className={`overflow-hidden rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                        isSource ? "border-primary ring-2 ring-primary/30" : "border-border/60 hover:border-primary/60"
+                      }`}
+                    >
+                      <span className="relative block aspect-square bg-muted">
+                        <img src={img.thumbnailUrl || img.url} alt="" className="h-full w-full object-cover" />
+                        {isSource && (
+                          <span className="absolute left-1.5 top-1.5 rounded bg-success px-1.5 py-0.5 text-xs font-bold text-success-foreground">
+                            {isHi ? "अभी यही" : "Current"}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block min-h-11 px-2 py-2 text-xs font-semibold text-foreground">
+                        {variationLabel(img.variationType, isHi)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </DialogContent>
+          </Dialog>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {listing.whatsappCard?.url && (

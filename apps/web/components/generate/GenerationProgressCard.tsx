@@ -5,9 +5,13 @@ import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
 import { Card } from "~/components/ui/card";
 import { getStepStates } from "~/lib/generation-steps";
+import { friendlyGenerationError } from "~/lib/generation-status";
 
 export interface GenerationProgressInfo {
   generationStage?: string | null;
+  /** User-safe failure code from generate.getStatus ("busy" | "photo_unreadable" | "no_product_found" | "generation_failed"). */
+  errorCode?: string | null;
+  /** @deprecated no longer sent by the server and never rendered (raw text stays internal). */
   errorMessage?: string | null;
   retryCount?: number | null;
   maxAttempts?: number | null;
@@ -19,15 +23,13 @@ interface GenerationProgressCardProps {
   isHi: boolean;
   status: string;
   info?: GenerationProgressInfo;
+  /** User-safe failure code; takes precedence over info.errorCode. */
+  errorCode?: string | null;
+  /** @deprecated ignored: raw error text is never shown to sellers. */
+  errorMessage?: string | null;
   isRetrying?: boolean;
   onRetry: () => void;
   onEditDetails: () => void;
-}
-
-// First line only (no stack traces), shortened for the failure panel
-function shortError(message: string): string {
-  const line = message.split("\n")[0]!.trim();
-  return line.length > 140 ? `${line.slice(0, 137)}…` : line;
 }
 
 /** Step 3 "Studio Photos & Cards" card: real stage progress and a failure state with retry. */
@@ -35,12 +37,14 @@ export function GenerationProgressCard({
   isHi,
   status,
   info,
+  errorCode,
   isRetrying = false,
   onRetry,
   onEditDetails,
 }: GenerationProgressCardProps) {
   const stepStates = getStepStates(status, info?.generationStage);
   const refundedCredits = info?.creditsRefunded ? info.creditsCharged ?? 0 : 0;
+  const failureCode = errorCode ?? info?.errorCode ?? null;
 
   return (
     <Card className="border-border/60 bg-card p-5 space-y-5">
@@ -113,6 +117,7 @@ export function GenerationProgressCard({
           <p className="font-semibold text-destructive">
             {isHi ? "स्टूडियो फ़ोटो नहीं बन सकीं।" : "Studio photos couldn't be created."}
           </p>
+          <p className="text-foreground">{friendlyGenerationError(failureCode, isHi)}</p>
           {/* Money first: say clearly what happened to the credits */}
           <p className="font-semibold text-foreground">
             {info?.creditsRefunded
@@ -123,14 +128,6 @@ export function GenerationProgressCard({
               ? "हम आपका रिफंड प्रोसेस कर रहे हैं — अगर वह न दिखे तो सपोर्ट से संपर्क करें।"
               : "We're processing your refund — contact support if it doesn't appear."}
           </p>
-          {info?.errorMessage && (
-            <details className="text-muted-foreground">
-              <summary className="cursor-pointer select-none">
-                {isHi ? "तकनीकी जानकारी" : "Technical details"}
-              </summary>
-              <p className="mt-1 break-words">{shortError(info.errorMessage)}</p>
-            </details>
-          )}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={onRetry} disabled={isRetrying}>
               {isRetrying

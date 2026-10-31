@@ -205,6 +205,29 @@ export default function DashboardPage() {
                   </Link>
                 )}
               </div>
+              {!isLowBalance && (
+                <div className="w-full max-w-xl space-y-2">
+                  <p className="text-sm font-semibold text-foreground">
+                    {isHi ? "किसी कैटेगरी से शुरू करें" : "Start with a category"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      { value: "clothing", en: "Clothes", hi: "कपड़े" },
+                      { value: "jewellery", en: "Jewellery", hi: "ज्वेलरी" },
+                      { value: "electronics", en: "Electronics", hi: "इलेक्ट्रॉनिक्स" },
+                      { value: "general", en: "General", hi: "सामान्य" },
+                    ].map((c) => (
+                      <Link
+                        key={c.value}
+                        href={`/app/generate?category=${c.value}`}
+                        className="flex min-h-11 items-center justify-center rounded-xl border border-border/70 bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        {isHi ? c.hi : c.en}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <ShieldCheck className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
                 {isHi

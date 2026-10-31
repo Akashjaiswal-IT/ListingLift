@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { ListingDeliverablesTabs } from "~/components/listing/ListingDeliverablesTabs";
 import { useLanguage } from "~/providers/LanguageContext";
 import { downloadFile } from "~/lib/download";
-import { trackEvent } from "~/lib/analytics";
+import { captureError, trackEvent, userErrorMessage } from "~/lib/analytics";
 import { adaptiveStatusInterval } from "~/lib/polling";
 import { formatDate } from "~/lib/format-date";
 import { ShareButton } from "~/components/common/ShareButton";
@@ -62,7 +62,12 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
       await downloadFile(res.downloadUrl, res.fileName);
       toast.success(isHi ? "एक्सेल शीट डाउनलोड हो गई!" : "Marketplace Excel downloaded successfully!");
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "एक्सेल डाउनलोड करने में विफल" : "Failed to export Excel"));
+      toast.error(
+        userErrorMessage(err, isHi ? "एक्सेल डाउनलोड करने में विफल" : "Failed to export Excel", {
+          listingId,
+          action: "export_excel",
+        })
+      );
     } finally {
       setIsExportingExcel(false);
     }
@@ -78,7 +83,12 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
       await downloadFile(res.downloadUrl, `listing-${listingId}-bundle.zip`);
       toast.success(isHi ? "डाउनलोड पूरा हुआ!" : "Download complete!");
     } catch (err: any) {
-      toast.error(err.message || (isHi ? "बंडल डाउनलोड करने में विफल" : "Failed to download bundle"));
+      toast.error(
+        userErrorMessage(err, isHi ? "बंडल डाउनलोड करने में विफल" : "Failed to download bundle", {
+          listingId,
+          action: "download_bundle",
+        })
+      );
     }
   };
 
@@ -99,6 +109,7 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
       if (err?.data?.code === "TOO_MANY_REQUESTS") {
         toast.error(err.message);
       } else {
+        captureError(err, { listingId, action: "regenerate_text" });
         toast.error(
           isHi
             ? "अभी कॉपी फिर से नहीं लिखी जा सकी। आपका मौजूदा टेक्स्ट वैसा ही है - एक मिनट बाद फिर कोशिश करें।"
@@ -209,6 +220,7 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
               .map((img: any) => img.url)}
             caption={text?.whatsappCaption}
             fileBaseName={listing.userTitle}
+            listingId={String(listingId)}
             isHi={isHi}
             onShared={() => trackEvent("listing_copied", { label: "share_header", listingId })}
             className="order-first sm:order-none rounded-xl text-xs bg-whatsapp text-whatsapp-foreground hover:bg-whatsapp/90 shadow-xs"
