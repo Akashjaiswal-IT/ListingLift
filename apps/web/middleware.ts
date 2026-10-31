@@ -2,7 +2,9 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 import { NextResponse } from "next/server";
 
-const isProtectedRoute = createRouteMatcher(["/app(.*)", "/admin(.*)"]);
+// /admin is deliberately NOT here: a sign-in redirect would reveal that it exists. The admin
+// layout (app/admin/layout.tsx) returns a plain 404 to anyone not on the ADMIN_EMAIL_* allowlist.
+const isProtectedRoute = createRouteMatcher(["/app(.*)"]);
 
 export default clerkMiddleware(async (auth, req) => {
   const isProd = process.env.NODE_ENV === "production";

@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/app/", "/admin/", "/api/"],
+      disallow: ["/app/", "/api/"],
     },
     sitemap: "https://www.peshkarai.in/sitemap.xml",
   };
