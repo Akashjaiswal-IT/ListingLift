@@ -192,6 +192,13 @@ describe("checkProductFidelity", () => {
     expect(promptOf(1)).toContain("scuff on the bottom edge");
   });
 
+  it("fails added or exaggerated wear too (wear is judged in both directions)", async () => {
+    createMock.mockResolvedValue(reply(JSON.stringify({ pass: true, issues: [] })));
+    await checkProductFidelity({ ...images, inventory, keepWear: true });
+    expect(promptOf(0)).toContain("Wear must also not be ADDED or EXAGGERATED");
+    expect(promptOf(0)).toContain("larger, darker, deeper or more spread out");
+  });
+
   it("tells the model to ignore intended improvements and only fail for concrete differences", async () => {
     createMock.mockResolvedValue(reply(JSON.stringify({ pass: true, issues: [] })));
     await checkProductFidelity(images);

@@ -38,9 +38,37 @@ export interface ProductInventory {
 export const SMALL_PRINT_NOTE =
   "Small printed text on the product may differ from your photo. Check it before uploading.";
 
+/** Category-specific styling chosen by the analysis call from THIS product (never a fixed default). */
+export interface CategoryStyling {
+  /** Clothing: what the model wears besides the product, and pose mood. */
+  modelStyling?: string;
+  /** Clothing: plain seamless backdrop colour that flatters the garment. */
+  backdropTone?: string;
+  /** Jewellery: two clearly contrasting fabric surfaces that flatter the piece. */
+  fabricA?: string;
+  fabricB?: string;
+  /** Jewellery: outfit / hair / neckline so the worn piece stays clearly visible. */
+  outfitNote?: string;
+  /** Electronics: one no-text scene brief per feature panel, in panel order. */
+  panelScenes?: string[];
+  /** Electronics (and spare slots): briefs of the product in real use, all different. */
+  inUseScenes?: string[];
+}
+
+/** Why the styled scene was chosen; logged so bad choices can be reviewed. */
+export interface StyledSceneChoice {
+  setting: string;
+  surface: string;
+  whyItFits: string;
+}
+
 export interface ProductAnalysis {
-  /** Scene-only prompt (background, surface, lighting) for styled shots. */
+  /** Scene-only prompt (background, surface, lighting) for the styled shot, designed for THIS product. */
   scenePrompt: string;
+  /** A second, different real setting for the same product (Kit lifestyle shots). Empty when absent. */
+  lifestylePrompt?: string;
+  styledScene?: StyledSceneChoice | null;
+  styling?: CategoryStyling | null;
   /** Null when the analysis could not run or returned nothing usable. */
   inventory: ProductInventory | null;
   /** One entry per input photo, in order; null when no trustworthy box. */
@@ -127,6 +155,53 @@ function isEmptyInventory(inv: ProductInventory): boolean {
   );
 }
 
+const MAX_STYLE_STRING = 400;
+
+function cleanStyleString(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(LINE_BREAKS_RE, " ")
+    .replace(CONTROL_CHARS_RE, "")
+    .replace(QUOTES_RE, "")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+    .slice(0, MAX_STYLE_STRING)
+    .trim();
+}
+
+function cleanStyleList(raw: unknown, cap: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(cleanStyleString).filter(Boolean).slice(0, cap);
+}
+
+/** Validates the model's styled-scene explanation; null when unusable. */
+export function sanitizeStyledScene(raw: unknown): StyledSceneChoice | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const choice = {
+    setting: cleanStyleString(r.setting),
+    surface: cleanStyleString(r.surface),
+    whyItFits: cleanStyleString(r.whyItFits),
+  };
+  return choice.setting || choice.surface ? choice : null;
+}
+
+/** Validates the model's category styling; null when nothing usable remains. */
+export function sanitizeCategoryStyling(raw: unknown): CategoryStyling | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const out: CategoryStyling = {};
+  for (const key of ["modelStyling", "backdropTone", "fabricA", "fabricB", "outfitNote"] as const) {
+    const v = cleanStyleString(r[key]);
+    if (v) out[key] = v;
+  }
+  const panels = cleanStyleList(r.panelScenes, 3);
+  if (panels.length) out.panelScenes = panels;
+  const inUse = cleanStyleList(r.inUseScenes, 4);
+  if (inUse.length) out.inUseScenes = inUse;
+  return Object.keys(out).length ? out : null;
+}
+
 /** Validates untrusted model JSON into an inventory; null when nothing usable remains. */
 export function sanitizeInventory(raw: unknown): ProductInventory | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -190,7 +265,9 @@ export function inventoryToPromptBlock(
     );
   }
   if (keepWear && inv.wear.length) {
-    parts.push(`Visible wear to keep exactly as in the photo: ${inv.wear.join("; ")}.`);
+    parts.push(
+      `Visible wear to keep exactly as in the photo, at its original size and intensity (never enlarged, darkened or added to): ${inv.wear.join("; ")}.`
+    );
   }
   if (parts.length === 0) return "";
 

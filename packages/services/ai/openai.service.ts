@@ -67,6 +67,8 @@ export interface GenerateTextParams {
   productInventory?: ProductInventory | null;
   /** Trust claims the seller has actually turned on; nothing else (COD, delivery, returns...) is printed. */
   sellerFacts?: SellerFacts;
+  /** Product specs/details the seller typed (electronics features, garment fit...): allowed in copy. */
+  sellerProductFacts?: string[];
 }
 
 /** Trust claims the seller has enabled, as printable labels. Empty when the seller enabled none. */
@@ -213,6 +215,10 @@ export function buildPrompts(params: GenerateTextParams) {
   const pricing = normalizePricing(params.price, params.discountPrice);
   const facts = sellerFactLabels(params.sellerFacts, false); // English labels for the prompt
   const copyFacts = inventoryToCopyFacts(params.productInventory);
+  const sellerProductFacts = (params.sellerProductFacts ?? [])
+    .map((f) => f.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 10);
 
   const trustRule = facts.length
     ? `The seller offers ONLY these and you may mention ONLY these: ${facts.join(", ")}.`
@@ -244,7 +250,11 @@ Product facts (the only truth — do not add to these):
 - Custom instructions: ${params.userPrompt || "none"}
 - Sizes: ${params.sizes?.length ? params.sizes.join(", ") : "none given"}
 - Variants/colours: ${params.variants?.length ? params.variants.join(", ") : "none given"}
-${copyFacts ? `\nWhat the product photo shows (use this to describe the real item):\n${copyFacts}\n` : ""}
+${copyFacts ? `\nWhat the product photo shows (use this to describe the real item):\n${copyFacts}\n` : ""}${
+    sellerProductFacts.length
+      ? `\nSpecs and details stated by the seller (true; use them, keep numbers exactly as written):\n${sellerProductFacts.map((f) => `- ${f}`).join("\n")}\n`
+      : ""
+  }
 Pricing context (for your judgement only — never print numbers): ${pricing.selling !== undefined ? "a selling price exists" : "no price given"}.
 
 Produce JSON with EXACTLY these keys:

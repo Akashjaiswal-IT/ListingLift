@@ -186,7 +186,7 @@ describe("inventoryToPromptBlock", () => {
     expect(inventoryToPromptBlock(full)).not.toMatch(/wear|scuff/i);
     expect(inventoryToPromptBlock(full, { keepWear: false })).not.toMatch(/wear|scuff/i);
     expect(inventoryToPromptBlock(full, { keepWear: true })).toContain(
-      "Visible wear to keep exactly as in the photo: scuff on the bottom edge."
+      "Visible wear to keep exactly as in the photo, at its original size and intensity (never enlarged, darkened or added to): scuff on the bottom edge."
     );
   });
 

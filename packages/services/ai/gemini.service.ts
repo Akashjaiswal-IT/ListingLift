@@ -24,6 +24,11 @@ import {
   noteGeminiRateLimited,
 } from "./gemini-rate-limiter";
 import { aiOfflineFallbackAllowed } from "./offline-fallback";
+import { buildCategorySceneText, buildOnBodyLock } from "./category-prompts";
+import type { CategoryStyling } from "./product-inventory";
+import { ON_BODY_SHOTS, type CategoryDetails, type ListingShot, type ShotKind } from "../category/category";
+import { composeFrontBack } from "../image/front-back-composite";
+import { renderFeaturePanel } from "../card/feature-panel.service";
 
 const GEMINI_IMAGE_MODEL = "gemini-nano-banana-2.1";
 
@@ -40,7 +45,7 @@ export type FidelityStatus = "verified" | "issues" | "not_verified";
 export interface GeneratedImageOutput {
   buffer: Buffer;
   interactionId: string;
-  variationType: "studio_white" | "studio_premium" | "lifestyle" | "custom";
+  variationType: ShotKind;
   promptUsed: string;
   // Set when the fidelity check still flagged this (kept) image after all attempts
   fidelityIssues?: string[];
@@ -49,7 +54,7 @@ export interface GeneratedImageOutput {
   attempts: number;
 }
 
-type StudioVariation = GeneratedImageOutput["variationType"];
+type StudioVariation = "studio_white" | "studio_premium" | "lifestyle" | "custom";
 export type QualityMode = "standard" | "pro";
 
 const variationTypes: StudioVariation[] = [
@@ -108,7 +113,7 @@ const PRESENT_AS_NEW =
   "PRESENT IT AS BRAND-NEW RETAIL STOCK: standing upright and symmetrical, filled out to its natural structured shape, with no slouching, creases, wrinkles, dents, dust, lint, stains or loose threads, and its true colour under neutral light. Keep the material's natural surface texture visible: fabric weave, leather grain, stitching, brushed or polished metal finish. Texture is not damage. Only the product's condition and pose improve - never its design.";
 
 const PRESENT_WITH_WEAR =
-  "PRESENT IT CLEANLY AND HONESTLY: you may straighten its pose, fill out its natural shape, and improve background and lighting, but keep every visible sign of use exactly as in the photo (scuffs, scratches, fading, peeling print, worn edges). Do not make it look brand-new. Only the pose, background and lighting improve - never the product's design or condition.";
+  "PRESENT IT CLEANLY AND HONESTLY: you may straighten its pose, fill out its natural shape, and improve background and lighting, but keep every visible sign of use exactly as in the photo (scuffs, scratches, fading, peeling print, worn edges). Do not make it look brand-new. Wear must stay the same size, position and intensity as in the photo: do not add any new wear, and do not darken, enlarge, spread or exaggerate existing wear. When unsure, show less wear, never more. Only the pose, background and lighting improve - never the product's design or condition.";
 
 /** Placed FIRST in every prompt: the design never changes; presentation depends on keepWear. */
 export function buildProductLock(keepWear: boolean): string {
@@ -122,15 +127,18 @@ const SHARED_LIGHTING =
 const REAL_PHOTO =
   "It must look like a real photograph taken with a camera in a studio: true material texture, natural reflections and shadows, no illustrated or computer-generated look.";
 
-export function buildSceneText(variation: StudioVariation, scenePrompt: string): string {
+export function buildSceneText(variation: StudioVariation, scenePrompt: string, lifestylePrompt?: string): string {
   switch (variation) {
     case "studio_white":
       // No scene prompt: the background must stay pure white
       return `Turn the reference photo into a catalog photograph of this same product on a seamless pure white (#FFFFFF) backdrop, with no tint, colour cast or gradient and nothing else in the frame. Camera at eye level with a 100mm lens at around f/11, so the whole product is sharp from front to back. The whole product is in frame and centred, with a comfortable margin on every side. ${SHARED_LIGHTING} ${REAL_PHOTO}`;
+    // The setting is designed per product by the photo analysis (scenePrompt); nothing fixed here.
     case "studio_premium":
-      return `Photograph this same product for a premium brand catalogue, standing on a sculpted stone pedestal (travertine, honed stone or matte ceramic). ${SHARED_LIGHTING} Keep the key light gentle and directional so it shapes the product. Shallow, natural depth of field: the product is fully sharp while the warm neutral background behind it falls softly out of focus. ${REAL_PHOTO} ${scenePrompt}`;
+      return `Photograph this same product in the real setting described below, which was chosen for this specific product. The product is the clear, fully sharp subject at its true real-world size, standing or resting the way it is really used, with a real contact shadow; anything else stays in the background and never touches, overlaps, or sits inside or on the product. Shallow, natural depth of field behind the product. ${SHARED_LIGHTING} ${REAL_PHOTO} Setting: ${scenePrompt}`;
     case "lifestyle":
-      return `Photograph this same product in a realistic, relatable home setting, such as a wooden table or shelf in a lived-in room. Soft natural window light from camera-left acts as the key light. ${SHARED_LIGHTING} Any props or decor stay in the background and never touch, overlap, or sit inside or on the product. The product is the clear, fully sharp subject. ${REAL_PHOTO} ${scenePrompt}`;
+      return `Photograph this same product in the real everyday place described below, where it is naturally used. Soft natural light from camera-left acts as the key light. ${SHARED_LIGHTING} The product is the clear, fully sharp subject at its true real-world size; any props or decor stay in the background and never touch, overlap, or sit inside or on the product. ${REAL_PHOTO} Setting: ${
+        lifestylePrompt || `${scenePrompt} Use a clearly different real place and surface from the one described.`
+      }`;
     default:
       return `Photograph this same product as a professional product photographer would, following this style direction: ${scenePrompt}. Unless that direction asks for different lighting: ${SHARED_LIGHTING} ${REAL_PHOTO}`;
   }
@@ -173,7 +181,7 @@ async function safeCrop(buffer: Buffer, box: ProductBox | null | undefined): Pro
  */
 async function buildSharpStudioComposite(params: {
   baseImg: Buffer | undefined;
-  variation: StudioVariation;
+  variation: ShotKind;
   prompt: string;
 }): Promise<GeneratedImageOutput> {
   const { variation, prompt } = params;
@@ -259,7 +267,12 @@ interface Candidate {
 
 interface SlotContext {
   ai: GoogleGenAI;
-  variation: StudioVariation;
+  /** Shot kind; "studio_white" gets the white finishing, Pro upgrade and white checks. */
+  variation: ShotKind;
+  /** Product lock repeated in fix prompts (the on-body lock for worn shots). */
+  lockText: string;
+  /** Run-only note: something the seller says is not part of the product (evals). */
+  excludeFromProduct?: string;
   pro: boolean;
   keepWear: boolean;
   primary: Buffer;
@@ -415,6 +428,8 @@ async function judgeCandidate(ctx: SlotContext, candidate: Candidate): Promise<v
     inventory: ctx.productInventory,
     originalCrop: ctx.crop,
     keepWear: ctx.keepWear,
+    shotKind: ctx.variation,
+    excludeFromProduct: ctx.excludeFromProduct,
   });
   candidate.judge = { pass: judge.pass, issues: judge.issues, verified: judge.verified !== false };
 }
@@ -465,15 +480,19 @@ function statusOf(c: Candidate): FidelityStatus {
 
 const PRESENTATION_PROBLEMS: ShotProblem["code"][] = ["blurry", "cut_off", "background_not_white"];
 
-function buildFixPrompt(previous: Candidate, keepWear: boolean): string {
-  const issueText = candidateIssues(previous).join("; ");
-  const presentationOnly =
-    previous.detProblems.length > 0 &&
-    previous.detProblems.every((p) => PRESENTATION_PROBLEMS.includes(p.code));
+/** Judge issues about the setting (scale, believability) start with "scene:"; they never touch the product. */
+const isSceneIssue = (issue: string) => /^\s*scene\s*:/i.test(issue);
+
+function buildFixPrompt(previous: Candidate, lockText: string): string {
+  const issues = candidateIssues(previous);
+  const issueText = issues.join("; ");
+  const judgeIssues = previous.judge && previous.judge.verified && !previous.judge.pass ? previous.judge.issues : [];
+  const detPresentationOnly = previous.detProblems.every((p) => PRESENTATION_PROBLEMS.includes(p.code));
+  const presentationOnly = issues.length > 0 && detPresentationOnly && judgeIssues.every(isSceneIssue);
   const note = presentationOnly
-    ? "These are photography problems, not product problems: leave the product itself exactly as it is. "
+    ? "These are photography or setting problems, not product problems: leave the product itself exactly as it is and change only the background, setting or framing. "
     : "";
-  return `PREVIOUS ATTEMPT WAS REJECTED because: ${issueText}. In the image you just generated, fix ONLY these problems. ${note}Keep everything else exactly the same: the product's design and every detail, and every part of the photo the problems above do not mention. ${buildProductLock(keepWear)}`;
+  return `PREVIOUS ATTEMPT WAS REJECTED because: ${issueText}. In the image you just generated, fix ONLY these problems. ${note}Keep everything else exactly the same: the product's design and every detail, and every part of the photo the problems above do not mention. ${lockText}`;
 }
 
 /**
@@ -486,7 +505,9 @@ async function generateSlot(
   ctx: SlotContext,
   specializedPrompt: string
 ): Promise<GeneratedImageOutput | null> {
-  const maxCalls = ctx.pro ? 3 : 2;
+  const evalCap = Number(process.env.IMAGE_EVAL_MAX_CALLS);
+  // IMAGE_EVAL_MAX_CALLS is only set by scripts/eval-images.ts to stay inside a test budget.
+  const maxCalls = Math.min(ctx.pro ? 3 : 2, Number.isInteger(evalCap) && evalCap > 0 ? evalCap : Infinity);
   const candidates: Candidate[] = [];
   let calls = 0;
   let fixFailed = false;
@@ -509,7 +530,7 @@ async function generateSlot(
     console.warn(`Rejected ${ctx.variation} image (call ${callNo - 1}): ${issueText}`);
     const useFix = !fixFailed && callNo < 3;
     const prompt = useFix
-      ? buildFixPrompt(previous, ctx.keepWear)
+      ? buildFixPrompt(previous, ctx.lockText)
       : `${specializedPrompt} PREVIOUS ATTEMPT WAS REJECTED because: ${issueText}. Do NOT include any of these.`;
 
     let result: GeminiCallResult = { buffer: null, interactionId: "" };
@@ -559,10 +580,16 @@ export async function generateStudioImages(params: {
   productBoxes?: (ProductBox | null)[];
   keepWear?: boolean;
   qualityMode?: QualityMode;
+  /** Kit lifestyle shots use this second per-product setting when the analysis wrote one. */
+  lifestylePrompt?: string;
+  /** Evals only: generate just these planned slots (default: all). */
+  slotIndexes?: number[];
 }): Promise<GeneratedImageOutput[]> {
   const {
     originalImages,
     prompt,
+    lifestylePrompt,
+    slotIndexes: rawSlotIndexes,
     count,
     multiAngle = false,
     productInventory = null,
@@ -571,6 +598,9 @@ export async function generateStudioImages(params: {
     qualityMode = "standard",
   } = params;
   const ai = getGeminiClient();
+  const slotIndexes = rawSlotIndexes
+    ? [...new Set(rawSlotIndexes)].filter((i) => i >= 0 && i < count).sort((a, b) => a - b)
+    : undefined;
 
   const useMultiAngle = multiAngle && originalImages.length >= 2;
   const shotPlan = planStudioShots(originalImages.length, count, useMultiAngle);
@@ -593,6 +623,7 @@ export async function generateStudioImages(params: {
   const slots: (GeneratedImageOutput | null | "error")[] = [];
   let firstError: unknown;
   for (let i = 0; i < count; i++) {
+    if (slotIndexes && !slotIndexes.includes(i)) continue;
     const { sourceIndex, variation } = shotPlan[i]!;
     try {
       const primaryIndex = useMultiAngle ? sourceIndex : 0;
@@ -614,6 +645,7 @@ export async function generateStudioImages(params: {
       const ctx: SlotContext = {
         ai,
         variation,
+        lockText: productLock,
         pro: qualityMode === "pro" && variation === "studio_white",
         keepWear,
         primary,
@@ -623,7 +655,7 @@ export async function generateStudioImages(params: {
         productInventory,
       };
 
-      const specializedPrompt = [productLock, inventoryBlock, `${viewpointLock}${buildSceneText(variation, prompt)}`]
+      const specializedPrompt = [productLock, inventoryBlock, `${viewpointLock}${buildSceneText(variation, prompt, lifestylePrompt)}`]
         .filter(Boolean)
         .join(" ");
 
@@ -645,7 +677,7 @@ export async function generateStudioImages(params: {
   }
 
   const produced = slots.filter((s): s is GeneratedImageOutput => !!s && s !== "error");
-  if (produced.length < count && !aiOfflineFallbackAllowed()) {
+  if (produced.length < (slotIndexes?.length ?? count) && !aiOfflineFallbackAllowed()) {
     // The seller paid for every slot: fail the listing so the job retries and then refunds,
     // instead of delivering their own photo pasted on a background.
     const reason = firstError ? `: ${firstError instanceof Error ? firstError.message : String(firstError)}` : " (no image returned)";
@@ -659,7 +691,7 @@ export async function generateStudioImages(params: {
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i];
     if (slot === "error") {
-      const { sourceIndex, variation } = shotPlan[i]!;
+      const { sourceIndex, variation } = shotPlan[slotIndexes ? slotIndexes[i]! : i]!;
       results.push(await buildSharpStudioComposite({ baseImg: originalImages[sourceIndex], variation, prompt }));
     } else if (slot) {
       results.push(productInventory?.smallPrint ? withSmallPrintNote(slot) : slot);
@@ -712,7 +744,9 @@ export async function reEditStudioImage(params: {
   // Multi-turn editing with previous_interaction_id continues the original generation
   const interaction: any = await createInteraction(ai, {
     model: GEMINI_IMAGE_MODEL,
-    input: `${buildProductLock(keepWear)} Apply the user's requested change to the scene. Only change the product itself if the user explicitly asks to change the product. User request: ${newPrompt}`,
+    input: `${
+      variationType && ON_BODY_SHOTS.has(variationType as ShotKind) ? buildOnBodyLock(keepWear) : buildProductLock(keepWear)
+    } Apply the user's requested change to the scene. Only change the product itself if the user explicitly asks to change the product. User request: ${newPrompt}`,
     previous_interaction_id: interactionId,
     response_format: {
       type: "image",
@@ -734,4 +768,177 @@ export async function reEditStudioImage(params: {
     fidelityStatus: "not_verified",
     attempts: 1,
   };
+}
+
+function worstStatus(a: FidelityStatus, b: FidelityStatus): FidelityStatus {
+  const rank: Record<FidelityStatus, number> = { verified: 0, not_verified: 1, issues: 2 };
+  return rank[a] >= rank[b] ? a : b;
+}
+
+/**
+ * Category listings (clothing / jewellery / electronics). Same pipeline as generateStudioImages:
+ * every shot runs generateSlot (product lock first, deterministic checks, judge, targeted fix loop,
+ * same call caps). Only the shot list and scene text differ. Two code-only finishing steps:
+ * the front+back composite (from two judged white shots) and the feature-panel text overlay
+ * (seller's own words on a judged Gemini scene).
+ */
+export async function generateCategoryImages(params: {
+  originalImages: Buffer[];
+  shots: ListingShot[];
+  details: Exclude<CategoryDetails, { category: "general" }>;
+  scenePrompt: string;
+  lifestylePrompt?: string;
+  styling?: CategoryStyling | null;
+  productInventory?: ProductInventory | null;
+  productBoxes?: (ProductBox | null)[];
+  keepWear?: boolean;
+  qualityMode?: QualityMode;
+  /** Electronics: seller features per panel, in panel (variant) order. */
+  featureGroups?: string[][];
+  /** Evals only: something the seller says is not part of the product. */
+  excludeFromProduct?: string;
+  /** Evals only: generate just these planned shots (default: all). */
+  shotIndexes?: number[];
+}): Promise<GeneratedImageOutput[]> {
+  const {
+    originalImages,
+    shots,
+    details,
+    scenePrompt,
+    lifestylePrompt,
+    styling,
+    productInventory = null,
+    productBoxes,
+    keepWear = false,
+    qualityMode = "standard",
+    featureGroups = [],
+    excludeFromProduct,
+    shotIndexes,
+  } = params;
+  const ai = getGeminiClient();
+  const photoCount = originalImages.length;
+  const inventoryBlock = safeInventoryBlock(productInventory, keepWear);
+
+  const fallbackFor = (shot: ListingShot) =>
+    buildSharpStudioComposite({
+      baseImg: originalImages[Math.min(shot.sourceIndex, photoCount - 1)],
+      variation: shot.kind,
+      prompt: scenePrompt,
+    });
+  if (!ai) {
+    if (!aiOfflineFallbackAllowed()) throw new Error("Gemini image model is not configured (GEMINI_API_KEY)");
+    const results: GeneratedImageOutput[] = [];
+    for (const shot of shots) results.push(await fallbackFor(shot));
+    return results;
+  }
+
+  const runShot = async (shot: ListingShot): Promise<GeneratedImageOutput | null> => {
+    const primaryIndex = Math.min(Math.max(shot.sourceIndex, 0), photoCount - 1);
+    const primary = originalImages[primaryIndex]!;
+    const referenceImages = [primary, ...originalImages.filter((_, idx) => idx !== primaryIndex).slice(0, 2)];
+    const onBody = ON_BODY_SHOTS.has(shot.kind);
+    const lockText = onBody ? buildOnBodyLock(keepWear) : buildProductLock(keepWear);
+    const viewpointLock =
+      shot.kind === "studio_white" && photoCount >= 2 && !(shot.variant === 1 && shot.sourceIndex === 0)
+        ? `VIEWPOINT LOCK: Reproduce the product from the SAME camera angle and viewpoint as the FIRST reference photo (this is photo ${primaryIndex + 1} of ${photoCount}). The other photos are ONLY for product detail, texture and colour accuracy - do NOT switch to their viewpoint. `
+        : "";
+    const primaryBox = productBoxes?.[primaryIndex] ?? null;
+    const ctx: SlotContext = {
+      ai,
+      variation: shot.kind,
+      lockText,
+      excludeFromProduct,
+      pro: qualityMode === "pro" && shot.kind === "studio_white",
+      keepWear,
+      primary,
+      primaryBox,
+      crop: await safeCrop(primary, primaryBox),
+      referenceImages,
+      productInventory,
+    };
+    const exclude = excludeFromProduct
+      ? `NOT PART OF THE PRODUCT: ${excludeFromProduct} - leave it out of the image entirely. `
+      : "";
+    const scene = buildCategorySceneText({ shot, details, styling, scenePrompt, lifestylePrompt });
+    const prompt = [lockText, inventoryBlock, `${exclude}${viewpointLock}${scene}`].filter(Boolean).join(" ");
+    return generateSlot(ctx, prompt);
+  };
+
+  // Per shot: an image, null (Gemini returned none) or "error"
+  const slots: (GeneratedImageOutput | null | "error")[] = [];
+  let firstError: unknown;
+  const chosen = shots.map((shot, index) => ({ shot, index })).filter(({ index }) => !shotIndexes || shotIndexes.includes(index));
+  for (const { shot, index: i } of chosen) {
+    try {
+      if (shot.kind === "front_back_composite") {
+        // Generate the BACK as a judged white shot, then place it beside the FRONT white shot.
+        const back = await runShot({ kind: "studio_white", sourceIndex: shot.sourceIndex, variant: 1 });
+        const front = slots.find(
+          (s, idx): s is GeneratedImageOutput => !!s && s !== "error" && chosen[idx]!.shot.kind === "studio_white"
+        );
+        if (!back || !front) {
+          slots.push(back);
+          continue;
+        }
+        let buffer = back.buffer;
+        try {
+          buffer = await composeFrontBack(front.buffer, back.buffer);
+        } catch (err) {
+          console.warn("Front+back composite failed, keeping the back white shot:", err);
+        }
+        const fidelityStatus = worstStatus(front.fidelityStatus, back.fidelityStatus);
+        const issues = [...(front.fidelityIssues ?? []), ...(back.fidelityIssues ?? [])];
+        slots.push({
+          ...back,
+          buffer,
+          variationType: buffer === back.buffer ? "studio_white" : "front_back_composite",
+          fidelityStatus,
+          ...(issues.length ? { fidelityIssues: issues } : {}),
+        });
+        continue;
+      }
+
+      const out = await runShot(shot);
+      if (out && shot.kind === "feature_panel") {
+        const features = featureGroups[shot.variant] ?? [];
+        try {
+          if (features.length) out.buffer = await renderFeaturePanel(out.buffer, features, shot.variant);
+        } catch (err) {
+          // The judged scene is still a good image; never fail a paid listing over the text overlay.
+          console.warn("Feature panel overlay failed, keeping the scene without text:", err);
+        }
+      }
+      slots.push(out);
+    } catch (err) {
+      trackAIGeneration({
+        provider: "gemini",
+        model: GEMINI_IMAGE_MODEL,
+        input: scenePrompt,
+        output: "",
+        latencySeconds: 0,
+        isError: true,
+        errorMessage: String(err),
+      });
+      console.warn(`Gemini generation failed for ${shot.kind} (shot ${i + 1}):`, err);
+      firstError ??= err;
+      slots.push("error");
+    }
+  }
+
+  const produced = slots.filter((s): s is GeneratedImageOutput => !!s && s !== "error");
+  if (produced.length < chosen.length && !aiOfflineFallbackAllowed()) {
+    const reason = firstError ? `: ${firstError instanceof Error ? firstError.message : String(firstError)}` : " (no image returned)";
+    throw new Error(`Gemini produced ${produced.length} of ${chosen.length} studio images${reason}`);
+  }
+
+  const results: GeneratedImageOutput[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    if (!slot || slot === "error") {
+      results.push(await fallbackFor(chosen[i]!.shot));
+    } else {
+      results.push(productInventory?.smallPrint ? withSmallPrintNote(slot) : slot);
+    }
+  }
+  return results;
 }
