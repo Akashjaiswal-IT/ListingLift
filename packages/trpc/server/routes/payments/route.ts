@@ -20,6 +20,7 @@ export const paymentsRouter = router({
       z
         .object({
           packId: z.enum([
+            "mini",
             "trial",
             "starter",
             "standard",
@@ -160,6 +161,9 @@ export const paymentsRouter = router({
           creditsPurchased: payment.creditsPurchased,
           amountPaise: payment.amountPaise,
           currency: payment.currency || "INR",
+          listAmountPaise: payment.listAmountPaise,
+          discountPercent: payment.discountPercent,
+          discountPaise: payment.discountPaise,
         },
         { name: ctx.user.fullName, email: ctx.user.email },
       );

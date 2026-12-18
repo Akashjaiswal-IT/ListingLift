@@ -11,6 +11,10 @@ export interface IPayment extends Document {
   packId: string; // "trial" | "starter" | "standard" | "pro" | "topup" | ...
   creditsPurchased: number;
   topupQuantity?: number; // only for topup pack
+  // Set only when a site-wide sale lowered the price. amountPaise is always what was charged.
+  listAmountPaise?: number; // price before the sale
+  discountPercent?: number;
+  discountPaise?: number; // listAmountPaise - amountPaise
   legalPolicyVersion?: string;
   legalAcceptedAt?: Date;
   razorpayMetadata?: Record<string, unknown>;
@@ -34,6 +38,9 @@ const PaymentSchema = new Schema<IPayment>(
     packId: { type: String, required: true },
     creditsPurchased: { type: Number, required: true },
     topupQuantity: { type: Number },
+    listAmountPaise: { type: Number },
+    discountPercent: { type: Number },
+    discountPaise: { type: Number },
     legalPolicyVersion: { type: String },
     legalAcceptedAt: { type: Date },
     razorpayMetadata: { type: Schema.Types.Mixed },

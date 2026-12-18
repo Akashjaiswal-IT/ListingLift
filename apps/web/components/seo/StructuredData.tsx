@@ -1,3 +1,5 @@
+import { LANDING_PACKS } from "~/lib/credit-packs";
+
 const siteUrl = "https://www.peshkarai.in";
 const socialPreviewImage = `${siteUrl}/images/peshkar-social-preview.png`;
 
@@ -53,18 +55,19 @@ export function SoftwareApplicationStructuredData() {
         description:
           "AI product photography, marketplace listing copy, and social selling content for Indian e-commerce sellers.",
         publisher: { "@id": `${siteUrl}/#organization` },
+        // Built from the parity-tested landing packs so these can never drift from what is charged.
         offers: {
           "@type": "AggregateOffer",
           priceCurrency: "INR",
-          lowPrice: "499",
-          highPrice: "5499",
-          offerCount: 4,
-          offers: [
-            { "@type": "Offer", price: "499", priceCurrency: "INR", name: "15 credits" },
-            { "@type": "Offer", price: "1199", priceCurrency: "INR", name: "40 credits" },
-            { "@type": "Offer", price: "2499", priceCurrency: "INR", name: "100 credits" },
-            { "@type": "Offer", price: "5499", priceCurrency: "INR", name: "250 credits" },
-          ],
+          lowPrice: String(Math.min(...LANDING_PACKS.map((p) => p.priceRupees))),
+          highPrice: String(Math.max(...LANDING_PACKS.map((p) => p.priceRupees))),
+          offerCount: LANDING_PACKS.length,
+          offers: LANDING_PACKS.map((p) => ({
+            "@type": "Offer",
+            price: String(p.priceRupees),
+            priceCurrency: "INR",
+            name: `${p.credits} credits`,
+          })),
         },
       }}
     />

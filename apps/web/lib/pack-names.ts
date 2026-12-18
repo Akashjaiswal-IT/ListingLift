@@ -4,6 +4,7 @@
  * from here so pricing, the landing page and the credits ledger always agree.
  */
 const PACK_NAMES: Record<string, { en: string; hi: string }> = {
+  mini: { en: "Try Pack", hi: "ट्राई पैक" },
   trial: { en: "Studio Kickstart", hi: "स्टूडियो किकस्टार्ट" },
   starter: { en: "Growth Seller", hi: "ग्रोथ सेलर" },
   standard: { en: "Merchant Pro", hi: "मर्चेंट प्रो" },

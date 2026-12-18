@@ -129,7 +129,7 @@ export function HomePage() {
   const isHi = language === "hi";
   const [activeTab, setActiveTab] = useState<KitTab>("whatsapp");
   const finalCtaRef = useRef<HTMLElement>(null);
-  // "₹499 = 2 full listing kits or 7 quick photos", computed from the real prices.
+  // "₹299 = 2 full listing kits or 7 quick photos", computed from the real prices.
   const entryPack = LANDING_PACKS[0];
   const entryOutcome = packOutcome(entryPack.credits);
   const [copied, setCopied] = useState(false);

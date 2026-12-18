@@ -8,10 +8,10 @@ import { LANDING_PACKS, formatPackPrice } from "./credit-packs";
  * advertise a price different from what is charged.
  */
 const EXPECTED_LANDING = [
-  { id: "trial", credits: 15, priceRupees: 499, perCreditRupees: 33.27 },
-  { id: "starter", credits: 40, priceRupees: 1199, perCreditRupees: 29.98 },
-  { id: "standard", credits: 100, priceRupees: 2499, perCreditRupees: 24.99 },
-  { id: "pro", credits: 250, priceRupees: 5499, perCreditRupees: 22.0 },
+  { id: "trial", credits: 15, priceRupees: 299, perCreditRupees: 19.93 },
+  { id: "starter", credits: 40, priceRupees: 749, perCreditRupees: 18.73 },
+  { id: "standard", credits: 100, priceRupees: 1749, perCreditRupees: 17.49 },
+  { id: "pro", credits: 250, priceRupees: 4199, perCreditRupees: 16.8 },
 ];
 
 describe("landing page pack copy", () => {
@@ -20,7 +20,7 @@ describe("landing page pack copy", () => {
   });
 
   it("formats prices the Indian way", () => {
-    expect(formatPackPrice(LANDING_PACKS[0])).toBe("₹499");
-    expect(formatPackPrice(LANDING_PACKS[3])).toBe("₹5,499");
+    expect(formatPackPrice(LANDING_PACKS[0])).toBe("₹299");
+    expect(formatPackPrice(LANDING_PACKS[3])).toBe("₹4,199");
   });
 });

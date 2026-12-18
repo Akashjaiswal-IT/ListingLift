@@ -52,7 +52,7 @@ export function calculateGenerationCredits(
 /**
  * What a pack of `credits` makes, in results instead of credits: full category kits (clothing,
  * jewellery, electronics - the 7-credit kit) or Quick photos. Derived from the same prices as above,
- * so the landing page's "₹499 = 2 full listing kits or 7 quick photos" stays right if prices change.
+ * so the landing page's "₹299 = 2 full listing kits or 7 quick photos" stays right if prices change.
  */
 export function packOutcome(credits: number): { kits: number; quick: number } {
   const kit = calculateGenerationCredits("listing_kit", 1, "standard", "clothing");

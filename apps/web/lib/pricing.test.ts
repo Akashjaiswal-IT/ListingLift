@@ -82,7 +82,7 @@ describe("category pricing", () => {
 });
 
 describe("packOutcome (landing pricing line)", () => {
-  it("₹499 / 15 credits = 2 full kits or 7 quick photos", () => {
+  it("15 credits (₹299 pack) = 2 full kits or 7 quick photos", () => {
     expect(packOutcome(15)).toEqual({ kits: 2, quick: 7 });
   });
 

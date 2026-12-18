@@ -10,6 +10,10 @@ export interface ReceiptPaymentInput {
   creditsPurchased: number;
   amountPaise: number;
   currency: string;
+  // Present only when a site-wide sale lowered the price.
+  listAmountPaise?: number;
+  discountPercent?: number;
+  discountPaise?: number;
 }
 
 export interface ReceiptBuyerInput {
@@ -18,6 +22,40 @@ export interface ReceiptBuyerInput {
 }
 
 const rupees = (paise: number) => (paise / 100).toFixed(2);
+
+export interface ReceiptLine {
+  label: string;
+  qty?: number;
+  amount: string;
+}
+
+/**
+ * The receipt's money lines: the pack at its list price, a discount line when a sale applied,
+ * and the total actually paid. Old payments (no discount fields) get the single line as before.
+ */
+export function receiptLines(payment: ReceiptPaymentInput): { items: ReceiptLine[]; total: string } {
+  const c = payment.currency;
+  const pack = getPackDisplayName(payment.packId, payment.creditsPurchased);
+  const discounted =
+    typeof payment.listAmountPaise === "number" &&
+    typeof payment.discountPaise === "number" &&
+    payment.discountPaise > 0;
+
+  const items: ReceiptLine[] = [
+    {
+      label: pack,
+      qty: payment.creditsPurchased,
+      amount: `${c} ${rupees(discounted ? payment.listAmountPaise! : payment.amountPaise)}`,
+    },
+  ];
+  if (discounted) {
+    items.push({
+      label: `Sale discount (${payment.discountPercent}%)`,
+      amount: `-${c} ${rupees(payment.discountPaise!)}`,
+    });
+  }
+  return { items, total: `${c} ${rupees(payment.amountPaise)}` };
+}
 
 // Brand shown at the top of the receipt. No company/legal details or GST are
 // involved — this is a simple proof-of-payment, not a tax invoice. Optionally
@@ -90,28 +128,24 @@ export function generateReceiptPdf(
       doc.text("Qty", 330, tableTop + 6, { width: 50, align: "right" });
       doc.text("Amount", 440, tableTop + 6, { width: 95, align: "right" });
 
-      // Line item
-      const rowY = tableTop + 30;
+      // Line items (pack, then a discount line when a sale applied)
+      const { items, total } = receiptLines(payment);
+      let rowY = tableTop + 30;
       doc.font("Helvetica").fontSize(10);
-      doc.text(
-        getPackDisplayName(payment.packId, payment.creditsPurchased),
-        60,
-        rowY,
-        { width: 260 }
-      );
-      doc.text(String(payment.creditsPurchased), 330, rowY, { width: 50, align: "right" });
-      doc.text(`${payment.currency} ${rupees(payment.amountPaise)}`, 440, rowY, {
-        width: 95,
-        align: "right",
-      });
+      for (const item of items) {
+        doc.text(item.label, 60, rowY, { width: 260 });
+        if (item.qty !== undefined) doc.text(String(item.qty), 330, rowY, { width: 50, align: "right" });
+        doc.text(item.amount, 440, rowY, { width: 95, align: "right" });
+        rowY += 20;
+      }
 
       // Total
-      let ty = rowY + 40;
+      let ty = rowY + 20;
       doc.moveTo(330, ty).lineTo(545, ty).strokeColor("#DDDDDD").stroke();
       ty += 8;
       doc.font("Helvetica-Bold").fontSize(12);
       doc.text("Total paid", 330, ty, { width: 110, align: "right" });
-      doc.text(`${payment.currency} ${rupees(payment.amountPaise)}`, 440, ty, {
+      doc.text(total, 440, ty, {
         width: 95,
         align: "right",
       });

@@ -2,6 +2,7 @@ import Razorpay from "razorpay";
 import crypto from "crypto";
 import { Payment } from "@repo/database";
 import { Types } from "mongoose";
+import { resolveOrderPrice } from "./discount.service";
 
 export interface CreditPack {
   id: string;
@@ -15,37 +16,48 @@ export interface CreditPack {
   isPopular?: boolean;
 }
 
-// Pack ids are stable (stored on Payment records and in Razorpay notes) - only change prices/credits.
-// The landing page mirrors the first four in apps/web/lib/credit-packs.ts; the parity tests keep them equal.
-// Every pack stays at or above ₹20/credit, the floor that covers worst-case AI cost per credit.
+// Pack ids are stable (stored on Payment records and Razorpay notes) - only change prices/credits.
+// The landing page mirrors trial/starter/standard/pro in apps/web/lib/credit-packs.ts; the parity tests keep them equal.
+// Pricing rule ("Option A", Dec 2026): worst-case margin (₹11 AI cost per credit + 2.36% Razorpay fee, before GST)
+// is about 45% on the smallest pack falling to 25% on the largest - so no pack goes below ~₹15/credit.
 export const CREDIT_PACKS: CreditPack[] = [
+  {
+    id: "mini",
+    name: "Try Pack",
+    credits: 5,
+    priceRupees: 109,
+    amountPaise: 10900,
+    perCreditRupees: 21.80,
+    badge: "Try It",
+  },
   {
     id: "trial",
     name: "Studio Kickstart",
     credits: 15,
-    priceRupees: 499,
-    amountPaise: 49900,
-    perCreditRupees: 33.27,
+    priceRupees: 299,
+    amountPaise: 29900,
+    perCreditRupees: 19.93,
+    savingsPercent: 8,
     badge: "First Purchase",
   },
   {
     id: "starter",
     name: "Growth Seller",
     credits: 40,
-    priceRupees: 1199,
-    amountPaise: 119900,
-    perCreditRupees: 29.98,
-    savingsPercent: 10,
+    priceRupees: 749,
+    amountPaise: 74900,
+    perCreditRupees: 18.73,
+    savingsPercent: 14,
     badge: "Starter Studio",
   },
   {
     id: "standard",
     name: "Merchant Pro",
     credits: 100,
-    priceRupees: 2499,
-    amountPaise: 249900,
-    perCreditRupees: 24.99,
-    savingsPercent: 25,
+    priceRupees: 1749,
+    amountPaise: 174900,
+    perCreditRupees: 17.49,
+    savingsPercent: 19,
     isPopular: true,
     badge: "Most Popular",
   },
@@ -53,34 +65,34 @@ export const CREDIT_PACKS: CreditPack[] = [
     id: "pro",
     name: "Brand Studio",
     credits: 250,
-    priceRupees: 5499,
-    amountPaise: 549900,
-    perCreditRupees: 22.0,
-    savingsPercent: 34,
+    priceRupees: 4199,
+    amountPaise: 419900,
+    perCreditRupees: 16.80,
+    savingsPercent: 22,
     badge: "Best Value",
   },
   {
     id: "business_s",
     name: "Business Studio",
     credits: 500,
-    priceRupees: 10499,
-    amountPaise: 1049900,
-    perCreditRupees: 21.0,
-    savingsPercent: 37,
+    priceRupees: 7899,
+    amountPaise: 789900,
+    perCreditRupees: 15.80,
+    savingsPercent: 27,
   },
   {
     id: "business_l",
     name: "Agency Bulk",
     credits: 1000,
-    priceRupees: 19999,
-    amountPaise: 1999900,
-    perCreditRupees: 20.0,
-    savingsPercent: 40,
+    priceRupees: 15199,
+    amountPaise: 1519900,
+    perCreditRupees: 15.20,
+    savingsPercent: 30,
   },
 ];
 
 // Custom top-up limits. The UI slider is narrower (15-1,000) but the server accepts up to 2,000.
-// The minimum is 15 so no top-up costs less than the ₹499 entry pack.
+// The minimum is 15 so a top-up is never a cheaper way to buy the small packs.
 export const TOPUP_MIN_CREDITS = 15;
 export const TOPUP_MAX_CREDITS = 2000;
 
@@ -91,17 +103,20 @@ export const TOPUP_MAX_CREDITS = 2000;
  * (and their tests) identical so the quote always equals the charge.
  */
 function getTopupPerCreditPaise(qty: number): number {
-  if (qty >= 1000) return 2000; // ₹20
-  if (qty >= 500) return 2100; // ₹21
-  if (qty >= 250) return 2200; // ₹22
-  if (qty >= 100) return 2500; // ₹25
-  if (qty >= 40) return 3000; // ₹30
-  return 3400; // ₹34
+  if (qty >= 1000) return 1550; // ₹15.50
+  if (qty >= 500) return 1600; // ₹16
+  if (qty >= 250) return 1700; // ₹17
+  if (qty >= 100) return 1800; // ₹18
+  if (qty >= 40) return 1950; // ₹19.50
+  return 2100; // ₹21
 }
 
-/** Total price in paise for a custom top-up of `qty` credits. */
+/**
+ * Total price in paise for a custom top-up of `qty` credits, rounded UP to a whole rupee
+ * (the ₹19.50 and ₹15.50 tiers would otherwise give totals like ₹877.50).
+ */
 export function getTopupPricePaise(qty: number): number {
-  return qty * getTopupPerCreditPaise(qty);
+  return Math.ceil((qty * getTopupPerCreditPaise(qty)) / 100) * 100;
 }
 
 /** Human-readable pack name for receipts, ledger entries and payment lists. */
@@ -154,6 +169,8 @@ export async function createOrder(params: {
   razorpayKey: string;
   packId: string;
   credits: number;
+  /** Sale percentage applied to this order, or null when there was no sale. */
+  discountPercent: number | null;
 }> {
   const { userId, packId, topupQuantity, legalPolicyVersion } = params;
 
@@ -183,6 +200,10 @@ export async function createOrder(params: {
     amountPaise = pack.amountPaise;
   }
 
+  // Apply the site-wide sale, if one is running. The price is fixed here, on the order.
+  const price = await resolveOrderPrice({ credits, listPaise: amountPaise });
+  amountPaise = price.finalPaise;
+
   const razorpay = getRazorpayClient();
   const options = {
     amount: amountPaise,
@@ -207,6 +228,13 @@ export async function createOrder(params: {
     packId,
     creditsPurchased: credits,
     topupQuantity: packId === "topup" ? topupQuantity : undefined,
+    ...(price.discount
+      ? {
+          listAmountPaise: price.listPaise,
+          discountPercent: price.discount.percent,
+          discountPaise: price.discount.discountPaise,
+        }
+      : {}),
     legalPolicyVersion,
     legalAcceptedAt: legalPolicyVersion ? new Date() : undefined,
     razorpayMetadata: order,
@@ -219,6 +247,7 @@ export async function createOrder(params: {
     razorpayKey: requireRazorpayEnv("RAZORPAY_KEY_ID"),
     packId,
     credits,
+    discountPercent: price.discount?.percent ?? null,
   };
 }
 

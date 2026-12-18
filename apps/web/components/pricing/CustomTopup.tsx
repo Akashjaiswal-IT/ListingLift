@@ -8,6 +8,7 @@ import { useLanguage } from "~/providers/LanguageContext";
 import type { PurchaseRequest } from "~/hooks/useCheckout";
 import {
   getTopupPriceRupees,
+  getTopupChargeRupees,
   CUSTOM_SLIDER_MIN,
   CUSTOM_SLIDER_MAX,
   CUSTOM_SLIDER_STEP,
@@ -24,15 +25,18 @@ const SUPPORT_EMAIL = "peshkarai.support@gmail.com";
 interface CustomTopupProps {
   onCheckout?: (request: PurchaseRequest) => Promise<void>;
   isOpening?: boolean;
+  /** Running site-wide sale percentage, if any (from credits.getPacks). */
+  salePercent?: number | null;
 }
 
-export function CustomTopup({ onCheckout, isOpening = false }: CustomTopupProps) {
+export function CustomTopup({ onCheckout, isOpening = false, salePercent }: CustomTopupProps) {
   const { language, t } = useLanguage();
   const isHi = language === "hi";
   const router = useRouter();
   const [credits, setCredits] = useState(220);
 
-  const price = getTopupPriceRupees(credits);
+  const listPrice = getTopupPriceRupees(credits);
+  const price = getTopupChargeRupees(credits, salePercent);
 
   return (
     <div className="p-6 sm:p-10 rounded-3xl border-2 border-primary/20 bg-card shadow-lg max-w-4xl mx-auto space-y-6">
@@ -45,6 +49,12 @@ export function CustomTopup({ onCheckout, isOpening = false }: CustomTopupProps)
           <p className="text-xs text-muted-foreground">{t.pricingPage.customSubtitle}</p>
         </div>
         <div className="text-right">
+          {salePercent ? (
+            <div className="text-xs text-muted-foreground">
+              <span className="line-through">₹{listPrice.toLocaleString("en-IN")}</span>{" "}
+              <span className="font-bold text-success">{isHi ? `${salePercent}% छूट` : `${salePercent}% off`}</span>
+            </div>
+          ) : null}
           <div className="text-3xl sm:text-4xl font-black font-serif text-primary">
             ₹{price.toLocaleString("en-IN")}
           </div>

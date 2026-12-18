@@ -16,6 +16,9 @@ export interface PackCardPack {
   priceRupees: number;
   perCreditRupees: number;
   isPopular?: boolean;
+  /** Present only while a site-wide sale applies. */
+  salePriceRupees?: number;
+  salePerCreditRupees?: number;
 }
 
 interface PackCardProps {
@@ -25,13 +28,18 @@ interface PackCardProps {
   /** Or link somewhere instead (landing page links to /pricing). */
   href?: string;
   isOpening?: boolean;
+  /** The running sale's percentage, shown as "X% off" next to the sale price. */
+  salePercent?: number;
 }
 
 /** One credit pack. Used by the pricing page and the landing page so both always match. */
-export function PackCard({ pack, onBuy, href, isOpening = false }: PackCardProps) {
+export function PackCard({ pack, onBuy, href, isOpening = false, salePercent }: PackCardProps) {
   const { language, t } = useLanguage();
   const isHi = language === "hi";
-  const price = `₹${pack.priceRupees.toLocaleString("en-IN")}`;
+  const onSale = pack.salePriceRupees !== undefined;
+  const listPrice = `₹${pack.priceRupees.toLocaleString("en-IN")}`;
+  const price = `₹${(pack.salePriceRupees ?? pack.priceRupees).toLocaleString("en-IN")}`;
+  const perCredit = pack.salePerCreditRupees ?? pack.perCreditRupees;
   const buttonClass = `w-full font-bold h-11 rounded-xl text-sm ${
     pack.isPopular ? "shadow-md" : "bg-secondary hover:bg-secondary/80 text-foreground border border-border"
   }`;
@@ -58,14 +66,24 @@ export function PackCard({ pack, onBuy, href, isOpening = false }: PackCardProps
       <CardContent className="p-6 space-y-6 pt-7 flex flex-col justify-between h-full">
         <div>
           <h3 className="text-lg font-bold text-foreground">{packDisplayName(pack.id, isHi, pack.name)}</h3>
-          <div className="mt-4 flex items-baseline gap-1">
+          {onSale && (
+            <div className="mt-3 flex items-center gap-2">
+              <span className="text-sm text-muted-foreground line-through">{listPrice}</span>
+              {salePercent ? (
+                <Badge className="bg-success text-success-foreground font-bold text-xs">
+                  {isHi ? `${salePercent}% छूट` : `${salePercent}% off`}
+                </Badge>
+              ) : null}
+            </div>
+          )}
+          <div className={`${onSale ? "mt-1" : "mt-4"} flex items-baseline gap-1`}>
             <span className="text-4xl font-black font-serif text-foreground">{price}</span>
             <span className="text-sm text-muted-foreground">
               / {pack.credits} {t.sections.creditsUnit}
             </span>
           </div>
           <span className="inline-block mt-1 text-xs text-muted-foreground font-medium">
-            ₹{pack.perCreditRupees.toFixed(2)} {t.pricingPage.perCredit}
+            ₹{perCredit.toFixed(2)} {t.pricingPage.perCredit}
           </span>
         </div>
 

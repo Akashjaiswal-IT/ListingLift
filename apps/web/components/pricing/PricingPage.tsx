@@ -30,7 +30,8 @@ export function PricingPage() {
     },
   });
   const packsQuery = trpc.credits.getPacks.useQuery();
-  const packs = packsQuery.data || [];
+  const packs = packsQuery.data?.packs ?? [];
+  const sale = packsQuery.data?.sale ?? null;
 
   return (
     <div className="container mx-auto max-w-7xl px-4 py-12 sm:py-16 sm:px-6 space-y-12 sm:space-y-16">
@@ -70,10 +71,11 @@ export function PricingPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6" aria-busy={packsQuery.isLoading}>
           {packsQuery.isLoading
             ? [1, 2, 3, 4].map((i) => <PackCardSkeleton key={i} />)
-            : packs.slice(0, 4).map((pack) => (
+            : packs.map((pack) => (
                 <PackCard
                   key={pack.id}
                   pack={pack}
+                  salePercent={sale?.percent}
                   isOpening={selectedPack === pack.id}
                   onBuy={() => startCheckout({ packId: pack.id as any })}
                 />
@@ -81,7 +83,7 @@ export function PricingPage() {
         </div>
       )}
 
-      <CustomTopup onCheckout={startCheckout} isOpening={selectedPack === "topup"} />
+      <CustomTopup onCheckout={startCheckout} isOpening={selectedPack === "topup"} salePercent={sale?.percent} />
 
       <PricingFaq headingLevel="h2" />
     </div>

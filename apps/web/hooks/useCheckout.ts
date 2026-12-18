@@ -126,6 +126,7 @@ export function useCheckout(hasAcceptedPolicies: boolean, opts: CheckoutOptions 
                 packId,
                 credits: added,
                 amount: order.amountPaise / 100,
+                discountPercent: order.discountPercent ?? 0,
                 orderId: response.razorpay_order_id,
                 paymentId: response.razorpay_payment_id,
               });

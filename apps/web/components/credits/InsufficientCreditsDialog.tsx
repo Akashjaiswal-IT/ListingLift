@@ -50,10 +50,14 @@ export function InsufficientCreditsDialog({ open, onOpenChange, needed, balance 
   });
 
   const shortfall = Math.max(0, needed - balance);
-  const packs = (packsQuery.data || []).slice().sort((a, b) => a.priceRupees - b.priceRupees);
+  const sale = packsQuery.data?.sale ?? null;
+  const packs = (packsQuery.data?.packs ?? []).slice().sort((a, b) => a.priceRupees - b.priceRupees);
   // Cheapest pack that covers the shortfall (packs always cover small shortfalls,
   // but fall back to the cheapest one just in case).
   const suggested = packs.find((p) => p.credits >= shortfall) ?? packs[0];
+  // While a sale runs the server adds salePriceRupees; show that and the normal price struck through.
+  const payRupees = suggested ? (suggested.salePriceRupees ?? suggested.priceRupees) : 0;
+  const payPerCredit = suggested ? (suggested.salePerCreditRupees ?? suggested.perCreditRupees) : 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -78,13 +82,21 @@ export function InsufficientCreditsDialog({ open, onOpenChange, needed, balance 
               <div className="min-w-0">
                 <p className="font-bold text-foreground">{packDisplayName(suggested.id, isHi, suggested.name)}</p>
                 <p className="text-sm text-muted-foreground">
-                  {suggested.credits} {isHi ? "क्रेडिट" : "credits"} · ₹{suggested.perCreditRupees.toFixed(2)}{" "}
+                  {suggested.credits} {isHi ? "क्रेडिट" : "credits"} · ₹{payPerCredit.toFixed(2)}{" "}
                   {isHi ? "प्रति क्रेडिट" : "per credit"}
                 </p>
               </div>
-              <span className="text-2xl font-black font-serif text-foreground shrink-0">
-                ₹{suggested.priceRupees.toLocaleString("en-IN")}
-              </span>
+              <div className="text-right shrink-0">
+                {suggested.salePriceRupees !== undefined && sale && (
+                  <div className="text-xs text-muted-foreground">
+                    <span className="line-through">₹{suggested.priceRupees.toLocaleString("en-IN")}</span>{" "}
+                    <span className="font-bold text-success">{isHi ? `${sale.percent}% छूट` : `${sale.percent}% off`}</span>
+                  </div>
+                )}
+                <span className="text-2xl font-black font-serif text-foreground">
+                  ₹{payRupees.toLocaleString("en-IN")}
+                </span>
+              </div>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -134,8 +146,8 @@ export function InsufficientCreditsDialog({ open, onOpenChange, needed, balance 
               </>
             ) : suggested ? (
               isHi
-                ? `₹${suggested.priceRupees.toLocaleString("en-IN")} में खरीदें`
-                : `Buy for ₹${suggested.priceRupees.toLocaleString("en-IN")}`
+                ? `₹${payRupees.toLocaleString("en-IN")} में खरीदें`
+                : `Buy for ₹${payRupees.toLocaleString("en-IN")}`
             ) : isHi ? (
               "खरीदें"
             ) : (

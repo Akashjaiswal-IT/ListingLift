@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   getTopupPriceRupees,
+  getTopupChargeRupees,
   CUSTOM_SLIDER_MIN,
   CUSTOM_SLIDER_MAX,
   CUSTOM_SLIDER_STEP,
@@ -12,17 +13,33 @@ import {
  * change and lib/topup-pricing.ts isn't updated, one of the two fails.
  */
 const EXPECTED: Array<{ credits: number; rupees: number }> = [
-  { credits: 15, rupees: 510 },
-  { credits: 39, rupees: 1326 },
-  { credits: 40, rupees: 1200 },
-  { credits: 99, rupees: 2970 },
-  { credits: 100, rupees: 2500 },
-  { credits: 249, rupees: 6225 },
-  { credits: 250, rupees: 5500 },
-  { credits: 499, rupees: 10978 },
-  { credits: 500, rupees: 10500 },
-  { credits: 999, rupees: 20979 },
-  { credits: 1000, rupees: 20000 },
+  { credits: 15, rupees: 315 },
+  { credits: 39, rupees: 819 },
+  { credits: 40, rupees: 780 },
+  { credits: 45, rupees: 878 },
+  { credits: 99, rupees: 1931 },
+  { credits: 100, rupees: 1800 },
+  { credits: 120, rupees: 2160 },
+  { credits: 249, rupees: 4482 },
+  { credits: 250, rupees: 4250 },
+  { credits: 499, rupees: 8483 },
+  { credits: 500, rupees: 8000 },
+  { credits: 999, rupees: 15984 },
+  { credits: 1000, rupees: 15500 },
+  { credits: 1001, rupees: 15516 },
+];
+
+/**
+ * Top-up charges during a sale. This table MUST stay identical in the server test
+ * (packages/services/__tests__/topup.pricing.test.ts) and the web test (apps/web/lib/topup-pricing.test.ts).
+ */
+const EXPECTED_SALE: Array<{ credits: number; percent: number; rupees: number }> = [
+  { credits: 15, percent: 20, rupees: 252 },
+  { credits: 45, percent: 20, rupees: 702 },
+  { credits: 120, percent: 20, rupees: 1728 },
+  { credits: 220, percent: 20, rupees: 3168 },
+  { credits: 1000, percent: 20, rupees: 12400 },
+  { credits: 999, percent: 15, rupees: 13586 },
 ];
 
 describe("web top-up pricing mirror", () => {
@@ -44,7 +61,19 @@ describe("web top-up pricing mirror", () => {
     }
   });
 
-  it("quotes 220 credits (the slider default) at ₹5,500", () => {
-    expect(getTopupPriceRupees(220)).toBe(5500);
+  it("quotes 220 credits (the slider default) at ₹3,960", () => {
+    expect(getTopupPriceRupees(220)).toBe(3960);
+  });
+});
+
+describe("web top-up charge during a sale", () => {
+  for (const row of EXPECTED_SALE) {
+    it(`${row.credits} credits at ${row.percent}% off -> ₹${row.rupees}`, () => {
+      expect(getTopupChargeRupees(row.credits, row.percent)).toBe(row.rupees);
+    });
+  }
+
+  it("charges the list price when no sale runs", () => {
+    expect(getTopupChargeRupees(120, null)).toBe(2160);
   });
 });
