@@ -133,6 +133,22 @@ describe("charges (one transaction per flow)", () => {
     ).rejects.toBeInstanceOf(ListingBusyError);
   });
 
+  it("re-edit claim: only the CURRENT version can be claimed; a stale target rolls the charge back", async () => {
+    m.listingFindOneAndUpdate.mockResolvedValue({ _id: "l1" });
+    await chargeAndClaimReEdit({ listingObjectId: "l1", userId: "u1", generatedImageId: IMAGE_ID, credits: 1, description: "x" });
+    const [filter] = m.listingFindOneAndUpdate.mock.calls[0]!;
+    expect(String(filter.generatedImages.$elemMatch._id)).toBe(IMAGE_ID);
+    expect(filter.generatedImages.$elemMatch.isLatest).toEqual({ $ne: false });
+
+    // The image was replaced between the route's check and the claim: nothing matches -> throw,
+    // and the transaction (the deduction ran inside it) is rolled back.
+    m.listingFindOneAndUpdate.mockResolvedValue(null);
+    await expect(
+      chargeAndClaimReEdit({ listingObjectId: "l1", userId: "u1", generatedImageId: IMAGE_ID, credits: 1, description: "x" })
+    ).rejects.toBeInstanceOf(ListingBusyError);
+    expect(m.deductCredits.mock.calls.at(-1)![0]).toMatchObject({ session: SESSION });
+  });
+
   it("re-edit refund: keyed per charge; a duplicate is rejected and reported as not refunded", async () => {
     const res = await refundReEditCharge({
       listingObjectId: "l1",

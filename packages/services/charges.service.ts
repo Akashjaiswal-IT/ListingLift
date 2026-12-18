@@ -129,7 +129,8 @@ export async function refundListingCharge(params: {
   });
 }
 
-const REEDIT_STALE_MS = 15 * 60 * 1000;
+/** A re-edit slot left "processing" longer than this is treated as crashed (free again). */
+export const REEDIT_STALE_MS = 15 * 60 * 1000;
 
 /**
  * Charges for a re-edit and claims the listing's re-edit slot, in ONE transaction:
@@ -161,7 +162,10 @@ export async function chargeAndClaimReEdit(params: {
       {
         _id: params.listingObjectId,
         userId: params.userId,
-        "generatedImages._id": new Types.ObjectId(params.generatedImageId),
+        // Only the current version of the image (isLatest absent on old listings = current).
+        generatedImages: {
+          $elemMatch: { _id: new Types.ObjectId(params.generatedImageId), isLatest: { $ne: false } },
+        },
         $or: [
           { "reEditStatus.status": { $ne: "processing" } },
           { "reEditStatus.updatedAt": { $lt: new Date(now.getTime() - REEDIT_STALE_MS) } },

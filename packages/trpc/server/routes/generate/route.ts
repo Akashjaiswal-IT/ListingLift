@@ -22,6 +22,7 @@ import {
   minPhotosFor,
   readCategoryDetails,
   categoryCopyFacts,
+  REEDIT_STALE_MS,
 } from "@repo/services";
 import { listingErrorCode, toClientListing } from "../../client-listing";
 
@@ -318,6 +319,16 @@ export const generateRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Generated image not found" });
       }
 
+      // Only the current version can be edited: editing a replaced one would leave two "latest"
+      // photos in the same slot.
+      if (targetImage.isLatest === false) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "This is an older version of the photo. Edit the current photo instead — you have not been charged.",
+        });
+      }
+
       if (targetImage.variationType === "front_back_composite" || targetImage.variationType === "feature_panel") {
         throw new TRPCError({
           code: "BAD_REQUEST",
@@ -444,11 +455,52 @@ export const generateRouter = router({
         });
       }
 
-      previous.isLatest = true;
-      previous.replacedBy = undefined;
-      current.isLatest = false;
-      listing.markModified("generatedImages");
-      await listing.save();
+      // A re-edit of this image still running would land on top of the undo: refuse instead.
+      const reEdit = listing.reEditStatus;
+      const staleBefore = new Date(Date.now() - REEDIT_STALE_MS);
+      if (
+        reEdit?.status === "processing" &&
+        reEdit.targetImageId === input.generatedImageId &&
+        reEdit.updatedAt &&
+        reEdit.updatedAt >= staleBefore
+      ) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "This photo is still being re-edited. Please wait for it to finish, then undo.",
+        });
+      }
+
+      // Flip only the two version flags, and only if both images are still exactly as read above.
+      // Never a save of the whole listing: that could overwrite a re-edit or link refresh that
+      // landed meanwhile.
+      const res = await ListingObject.updateOne(
+        {
+          _id: listing._id,
+          userId: ctx.user._id,
+          $and: [
+            { generatedImages: { $elemMatch: { _id: current._id, isLatest: { $ne: false } } } },
+            { generatedImages: { $elemMatch: { _id: previous._id, replacedBy: current._id } } },
+          ],
+          $nor: [
+            {
+              "reEditStatus.status": "processing",
+              "reEditStatus.targetImageId": input.generatedImageId,
+              "reEditStatus.updatedAt": { $gte: staleBefore },
+            },
+          ],
+        },
+        {
+          $set: { "generatedImages.$[prev].isLatest": true, "generatedImages.$[cur].isLatest": false },
+          $unset: { "generatedImages.$[prev].replacedBy": "" },
+        },
+        { arrayFilters: [{ "prev._id": previous._id }, { "cur._id": current._id }] }
+      );
+      if (res.matchedCount === 0) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "This photo changed while you were undoing. Please refresh the page and try again.",
+        });
+      }
 
       return { success: true, restoredImageId: String(previous._id) };
     }),

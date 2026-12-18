@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure } from "../../trpc";
-import { ListingObject } from "@repo/database";
+import { ListingObject, Types } from "@repo/database";
 import {
   deleteObjectFromR2,
   generateListingText,
@@ -33,8 +33,20 @@ function notBusyFilter() {
 }
 
 
-async function ensureFreshSignedUrls(listing: any): Promise<boolean> {
-  let modified = false;
+type CardField = "whatsappCard" | "instagramPost" | "instagramStory";
+
+/** One link that ensureFreshSignedUrls replaced, identified by the file it points to. */
+type UrlChange =
+  | { kind: "original"; s3Key: string; url: string }
+  | { kind: "generated"; id: string; s3Key: string; url: string }
+  | { kind: "card"; field: CardField; s3Key: string; url: string };
+
+/**
+ * Refreshes expiring links on `listing` IN MEMORY and returns what changed. Nothing is saved here:
+ * callers that want to keep the new links pass the result to persistUrlChanges.
+ */
+async function ensureFreshSignedUrls(listing: any): Promise<UrlChange[]> {
+  const changes: UrlChange[] = [];
 
   function isUrlExpired(url?: string): boolean {
     if (!url) return true;
@@ -56,7 +68,7 @@ async function ensureFreshSignedUrls(listing: any): Promise<boolean> {
       if (img.s3Key && isUrlExpired(img.url)) {
         try {
           img.url = await getPresignedDownloadUrl(img.s3Key, 7 * 24 * 3600);
-          modified = true;
+          changes.push({ kind: "original", s3Key: img.s3Key, url: img.url });
         } catch {}
       }
     }
@@ -66,30 +78,66 @@ async function ensureFreshSignedUrls(listing: any): Promise<boolean> {
   // public host is configured (this also migrates old listings on read);
   // otherwise keep re-signing links that are about to expire.
   const usePublic = hasPublicAssetBase();
-  const refresh = async (asset: { s3Key?: string; url?: string } | undefined) => {
-    if (!asset?.s3Key) return;
+  const refresh = async (asset: { s3Key?: string; url?: string } | undefined): Promise<string | null> => {
+    if (!asset?.s3Key) return null;
     if (usePublic && isPublicPrefix(asset.s3Key)) {
       const permanent = getPublicUrlForS3Key(asset.s3Key);
       if (asset.url !== permanent) {
         asset.url = permanent;
-        modified = true;
+        return permanent;
       }
-      return;
+      return null;
     }
     if (isUrlExpired(asset.url)) {
       try {
         asset.url = await getPresignedDownloadUrl(asset.s3Key, 7 * 24 * 3600);
-        modified = true;
+        return asset.url;
       } catch {}
     }
+    return null;
   };
 
-  for (const img of listing.generatedImages || []) await refresh(img);
-  await refresh(listing.whatsappCard);
-  await refresh(listing.instagramPost);
-  await refresh(listing.instagramStory);
+  for (const img of listing.generatedImages || []) {
+    const url = await refresh(img);
+    if (url && img._id) changes.push({ kind: "generated", id: String(img._id), s3Key: img.s3Key, url });
+  }
+  for (const field of ["whatsappCard", "instagramPost", "instagramStory"] as const) {
+    const url = await refresh(listing[field]);
+    if (url) changes.push({ kind: "card", field, s3Key: listing[field].s3Key, url });
+  }
 
-  return modified;
+  return changes;
+}
+
+/**
+ * Stores refreshed links with targeted updates that touch ONLY each changed `url` field, and only
+ * while that entry still points at the same file. A re-edit that adds an image, flips version flags
+ * or replaces the cards while the page was loading is therefore never overwritten (saving the whole
+ * document from the copy read earlier used to drop it).
+ */
+async function persistUrlChanges(listingId: unknown, changes: UrlChange[]): Promise<void> {
+  const set: Record<string, string> = {};
+  const arrayFilters: Record<string, unknown>[] = [];
+  changes.forEach((c, i) => {
+    if (c.kind === "original") {
+      set[`originalImages.$[o${i}].url`] = c.url;
+      arrayFilters.push({ [`o${i}.s3Key`]: c.s3Key });
+    } else if (c.kind === "generated") {
+      set[`generatedImages.$[g${i}].url`] = c.url;
+      arrayFilters.push({ [`g${i}._id`]: new Types.ObjectId(c.id), [`g${i}.s3Key`]: c.s3Key });
+    }
+  });
+  if (arrayFilters.length) {
+    await ListingObject.updateOne({ _id: listingId }, { $set: set }, { arrayFilters });
+  }
+  // Cards aren't arrays: guard each one on its file so a card replaced meanwhile keeps its own link.
+  for (const c of changes) {
+    if (c.kind !== "card") continue;
+    await ListingObject.updateOne(
+      { _id: listingId, [`${c.field}.s3Key`]: c.s3Key },
+      { $set: { [`${c.field}.url`]: c.url } }
+    );
+  }
 }
 
 function collectListingStorageKeys(listing: any): string[] {
@@ -130,14 +178,9 @@ export const listingRouter = router({
       }
 
       // Self-heal: ensure image URLs are fresh and never expired
-      const urlsRefreshed = await ensureFreshSignedUrls(listing);
-      if (urlsRefreshed) {
-        listing.markModified("originalImages");
-        listing.markModified("generatedImages");
-        listing.markModified("whatsappCard");
-        listing.markModified("instagramPost");
-        listing.markModified("instagramStory");
-        await listing.save().catch(() => {});
+      const urlChanges = await ensureFreshSignedUrls(listing);
+      if (urlChanges.length) {
+        await persistUrlChanges(listing._id, urlChanges).catch(() => {});
       }
 
       // Self-heal: If completed listing is missing aiGeneratedText, generate it on the fly with OpenAI!
