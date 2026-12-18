@@ -24,6 +24,31 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/tiff",
 ]);
 
+const SAFE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif", "tiff"]);
+
+/**
+ * The file extension for an upload key, taken from the client's file name only when it is a known
+ * image extension. Anything else (no extension, "exe", "/../x" from a crafted name) becomes "jpg",
+ * so the client can never put path characters into the storage key.
+ */
+export function safeExtension(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  const ext = dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : "";
+  return SAFE_EXTENSIONS.has(ext) ? ext : "jpg";
+}
+
+/**
+ * True only for a key directly inside this user's upload folder, with a plain file name:
+ * `uploads/<userId>/<name>` where the name has no slashes, backslashes or "..". A prefix check
+ * alone would accept `uploads/<me>/../<someone-else>/photo.jpg`.
+ */
+export function isOwnUploadKey(s3Key: string, userId: string): boolean {
+  const prefix = `uploads/${userId}/`;
+  if (!s3Key.startsWith(prefix)) return false;
+  const name = s3Key.slice(prefix.length);
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !name.includes("..");
+}
+
 export const uploadRouter = router({
   getPresignedUrl: protectedProcedure
     .input(
@@ -48,7 +73,7 @@ export const uploadRouter = router({
         });
       }
 
-      const extension = input.fileName.split(".").pop() || "jpg";
+      const extension = safeExtension(input.fileName);
       const s3Key = `uploads/${ctx.user._id}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${extension}`;
       return await getPresignedUploadUrl(s3Key, input.mimeType, 300);
     }),
@@ -91,10 +116,9 @@ export const uploadRouter = router({
       // another user's private image. So we verify every key belongs to the
       // caller, and we REBUILD the public url server-side instead of trusting
       // the one the client supplied (which could point anywhere).
-      const userPrefix = `uploads/${ctx.user._id}/`;
       const safeOriginals = await Promise.all(
         input.originalImages.map(async (img) => {
-          if (!img.s3Key.startsWith(userPrefix)) {
+          if (!isOwnUploadKey(img.s3Key, String(ctx.user._id))) {
             throw new TRPCError({
               code: "FORBIDDEN",
               message: "Invalid upload reference.",
