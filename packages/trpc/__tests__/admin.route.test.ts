@@ -29,6 +29,12 @@ vi.mock("@repo/database", () => ({
 vi.mock("@repo/services", () => ({
   enqueueImageGeneration: vi.fn(),
   captureServerException: vi.fn(),
+  getPresignedDownloadUrl: vi.fn(),
+  getSaleSettings: vi.fn(),
+  saveSaleSettings: vi.fn(),
+  isSaleInEffect: vi.fn(),
+  MIN_SALE_PERCENT: 1,
+  MAX_SALE_PERCENT: 95,
 }));
 
 vi.mock("@clerk/express", () => ({

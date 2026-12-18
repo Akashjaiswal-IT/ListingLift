@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Clock,
   Loader2,
+  Percent,
 } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
@@ -22,6 +23,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "~/components/ui/dialog";
 import { trpc } from "~/trpc/client";
 import { toast } from "sonner";
+import { OffersTab } from "~/components/admin/OffersTab";
+import { AdminImage, JobDetailDialog } from "~/components/admin/JobDetailDialog";
 
 export default function AdminDashboardPage() {
   const statsQuery = trpc.admin.getStats.useQuery();
@@ -30,6 +33,7 @@ export default function AdminDashboardPage() {
   const usersQuery = trpc.admin.getUsers.useQuery({ page: userPage, limit: 20, search: userSearch });
   const [jobStatus, setJobStatus] = useState<any>(undefined);
   const jobsQuery = trpc.admin.getJobs.useQuery({ page: 1, limit: 20, status: jobStatus });
+  const [openJobId, setOpenJobId] = useState<string | null>(null);
 
   const adjustCreditsMutation = trpc.admin.adjustCredits.useMutation();
   const retryJobMutation = trpc.admin.retryJob.useMutation();
@@ -158,12 +162,15 @@ export default function AdminDashboardPage() {
       </div>
 
       <Tabs defaultValue="users" className="space-y-6">
-        <TabsList className="grid grid-cols-2 max-w-xs">
+        <TabsList className="grid grid-cols-3 max-w-md">
           <TabsTrigger value="users" className="gap-1.5 text-xs font-bold">
             <Users className="h-3.5 w-3.5" /> Users
           </TabsTrigger>
           <TabsTrigger value="jobs" className="gap-1.5 text-xs font-bold">
             <Layers className="h-3.5 w-3.5" /> Job Queue
+          </TabsTrigger>
+          <TabsTrigger value="offers" className="gap-1.5 text-xs font-bold">
+            <Percent className="h-3.5 w-3.5" /> Offers
           </TabsTrigger>
         </TabsList>
 
@@ -310,6 +317,7 @@ export default function AdminDashboardPage() {
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/40 text-muted-foreground uppercase font-bold text-xs border-b border-border/40">
                 <tr>
+                  <th className="p-3">Photo → Result</th>
                   <th className="p-3">Product Title</th>
                   <th className="p-3">Type</th>
                   <th className="p-3">Status</th>
@@ -321,6 +329,18 @@ export default function AdminDashboardPage() {
               <tbody className="divide-y divide-border/40">
                 {(jobsQuery.data?.jobs || []).map((job: any) => (
                   <tr key={job._id} className="hover:bg-muted/20">
+                    <td className="p-3">
+                      <button
+                        type="button"
+                        onClick={() => setOpenJobId(String(job._id))}
+                        className="flex items-center gap-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Open job ${job.userTitle || "Untitled"}`}
+                      >
+                        <AdminImage url={job.originalThumbUrl} alt="Original" className="h-10 w-10" />
+                        <span className="text-muted-foreground">→</span>
+                        <AdminImage url={job.resultThumbUrl} alt="Result" className="h-10 w-10" />
+                      </button>
+                    </td>
                     <td className="p-3 font-semibold max-w-[200px] truncate">
                       {job.userTitle || "Untitled"}
                     </td>
@@ -343,7 +363,15 @@ export default function AdminDashboardPage() {
                     </td>
                     <td className="p-3">{job.creditsCharged}</td>
                     <td className="p-3">{job.retryCount || 0}</td>
-                    <td className="p-3 text-right">
+                    <td className="p-3 text-right space-x-2 whitespace-nowrap">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setOpenJobId(String(job._id))}
+                        className="h-7 text-xs font-semibold"
+                      >
+                        View
+                      </Button>
                       {job.status === "failed" && (
                         <Button
                           variant="outline"
@@ -361,7 +389,13 @@ export default function AdminDashboardPage() {
             </table>
           </div>
         </TabsContent>
+        {/* OFFERS TAB */}
+        <TabsContent value="offers">
+          <OffersTab />
+        </TabsContent>
       </Tabs>
+
+      <JobDetailDialog listingId={openJobId} onClose={() => setOpenJobId(null)} />
 
       {/* Credit Adjustment Modal */}
       <Dialog open={!!adjustTarget} onOpenChange={() => setAdjustTarget(null)}>
