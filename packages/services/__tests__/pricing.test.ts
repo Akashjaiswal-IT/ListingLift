@@ -4,16 +4,39 @@ import {
   formatINR,
   buildPriceLine,
   findDisallowedAmounts,
+  wholeDiscountPercent,
 } from "../pricing/price";
+import { discountPercent } from "../card/card-design";
 import { sanitizeListingText, generateFallbackListingText } from "../ai/openai.service";
+
+describe("discount percent is the same on every surface", () => {
+  it("rounds down so the shown discount is never bigger than the real saving", () => {
+    expect(wholeDiscountPercent(2999, 1599)).toBe(46); // 46.68% - the landing trolley example
+    expect(wholeDiscountPercent(1200, 700)).toBe(41); // 41.67%
+    expect(wholeDiscountPercent(1499, 899)).toBe(40);
+  });
+
+  it("is exact on whole percentages despite floating point (29% is not 28.99...%)", () => {
+    expect(wholeDiscountPercent(100, 71)).toBe(29);
+    expect(wholeDiscountPercent(1000, 700)).toBe(30);
+    expect(wholeDiscountPercent(300, 201)).toBe(33);
+  });
+
+  it("card and WhatsApp caption agree for real seller prices", () => {
+    for (const [mrp, selling] of [[2999, 1599], [1200, 700], [1499, 899], [999, 499], [100, 71], [4500, 2999]]) {
+      const caption = buildPriceLine(normalizePricing(mrp, selling));
+      expect(caption).toContain(`(${discountPercent(mrp, selling)}% OFF)`);
+    }
+  });
+});
 
 describe("normalizePricing", () => {
   it("keeps MRP and selling price when both are valid", () => {
-    expect(normalizePricing(1200, 700)).toEqual({ mrp: 1200, selling: 700, discountPct: 42 });
+    expect(normalizePricing(1200, 700)).toEqual({ mrp: 1200, selling: 700, discountPct: 41 });
   });
 
   it("heals legacy swapped data (selling saved as price, MRP as discountPrice)", () => {
-    expect(normalizePricing(700, 1200)).toEqual({ mrp: 1200, selling: 700, discountPct: 42 });
+    expect(normalizePricing(700, 1200)).toEqual({ mrp: 1200, selling: 700, discountPct: 41 });
   });
 
   it("returns only selling when both are equal", () => {
@@ -42,7 +65,7 @@ describe("formatINR / buildPriceLine", () => {
   });
 
   it("builds a line with MRP and discount", () => {
-    expect(buildPriceLine(normalizePricing(1200, 700))).toBe("💰 *Price:* ₹700 ~₹1,200~ (42% OFF)");
+    expect(buildPriceLine(normalizePricing(1200, 700))).toBe("💰 *Price:* ₹700 ~₹1,200~ (41% OFF)");
   });
 
   it("builds a line with only the selling price", () => {
@@ -96,7 +119,7 @@ describe("sanitizeListingText", () => {
 
     expect(out.whatsappCaption).toContain("₹700");
     expect(out.whatsappCaption).toContain("₹1,200");
-    expect(out.whatsappCaption).toContain("42% OFF");
+    expect(out.whatsappCaption).toContain("41% OFF");
     expect(out.whatsappCaption).not.toContain("{{PRICE_LINE}}");
 
     const everything = JSON.stringify(out);
@@ -129,7 +152,7 @@ describe("sanitizeListingText", () => {
     );
     expect(out.whatsappCaption.split("\n")).toEqual([
       "✨ New Arrival ✨",
-      "💰 *Price:* ₹700 ~₹1,200~ (42% OFF)",
+      "💰 *Price:* ₹700 ~₹1,200~ (41% OFF)",
       "📏 Sizes: M, L",
     ]);
   });
@@ -153,7 +176,7 @@ describe("sanitizeListingText", () => {
 
   it("fallback text uses the seller's exact prices", () => {
     const fallback = generateFallbackListingText(params);
-    expect(fallback.whatsappCaption).toContain("💰 *Price:* ₹700 ~₹1,200~ (42% OFF)");
+    expect(fallback.whatsappCaption).toContain("💰 *Price:* ₹700 ~₹1,200~ (41% OFF)");
     expect(fallback.seoDescription).toContain("₹700");
   });
 });

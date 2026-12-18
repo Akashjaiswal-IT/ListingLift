@@ -16,6 +16,15 @@ function validAmount(n?: number): number | undefined {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/**
+ * Whole-percent discount, ROUNDED DOWN, so the number shown is never higher than the real saving.
+ * Every surface (cards, WhatsApp caption, Excel export) uses this one function so they always agree.
+ * Integer maths ("* 100" before dividing) avoids float slips such as 29% coming out as 28.999...%.
+ */
+export function wholeDiscountPercent(mrp: number, selling: number): number {
+  return Math.floor(((mrp - selling) * 100) / mrp + 1e-9);
+}
+
 export function normalizePricing(price?: number, discountPrice?: number): NormalizedPricing {
   const a = validAmount(price);
   const b = validAmount(discountPrice);
@@ -27,7 +36,7 @@ export function normalizePricing(price?: number, discountPrice?: number): Normal
   // Legacy listings were saved with the two inputs swapped, so heal at read time.
   const mrp = Math.max(a, b);
   const selling = Math.min(a, b);
-  return { mrp, selling, discountPct: Math.round(((mrp - selling) / mrp) * 100) };
+  return { mrp, selling, discountPct: wholeDiscountPercent(mrp, selling) };
 }
 
 export function formatINR(n: number): string {

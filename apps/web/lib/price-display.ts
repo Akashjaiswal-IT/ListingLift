@@ -30,7 +30,9 @@ export function normalizePricing(price?: number | null, discountPrice?: number |
   // Legacy listings were saved with the two inputs swapped, so heal at read time.
   const mrp = Math.max(a, b);
   const selling = Math.min(a, b);
-  return { mrp, selling, discountPct: Math.round(((mrp - selling) / mrp) * 100) };
+  // Rounded DOWN like the backend (wholeDiscountPercent), so the app never shows a bigger discount
+  // than the card and caption the seller shares.
+  return { mrp, selling, discountPct: Math.floor(((mrp - selling) * 100) / mrp + 1e-9) };
 }
 
 export function formatINR(n: number): string {

@@ -7,11 +7,11 @@ import { normalizePricing, formatINR } from "./price-display";
  */
 describe("price-display normalizePricing", () => {
   it("keeps MRP and selling price when both are valid", () => {
-    expect(normalizePricing(1200, 700)).toEqual({ mrp: 1200, selling: 700, discountPct: 42 });
+    expect(normalizePricing(1200, 700)).toEqual({ mrp: 1200, selling: 700, discountPct: 41 });
   });
 
   it("heals legacy swapped data", () => {
-    expect(normalizePricing(700, 1200)).toEqual({ mrp: 1200, selling: 700, discountPct: 42 });
+    expect(normalizePricing(700, 1200)).toEqual({ mrp: 1200, selling: 700, discountPct: 41 });
   });
 
   it("returns only selling when both are equal", () => {

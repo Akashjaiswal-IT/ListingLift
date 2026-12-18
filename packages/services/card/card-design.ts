@@ -3,6 +3,8 @@
  * card copy in English/Hindi, and the mapping from retired template IDs.
  */
 
+import { wholeDiscountPercent } from "../pricing/price";
+
 export type CardLayout = "studio" | "bold" | "premium" | "utsav";
 export type CardLanguage = "en" | "hi";
 
@@ -246,6 +248,6 @@ export function formatPhone(raw: string | undefined | null): string | null {
 /** Whole-percent discount from the seller's real MRP; null when there is no meaningful discount. */
 export function discountPercent(mrp: number | undefined, selling: number | undefined): number | null {
   if (!mrp || !selling || selling >= mrp) return null;
-  const pct = Math.floor(((mrp - selling) / mrp) * 100);
+  const pct = wholeDiscountPercent(mrp, selling);
   return pct >= 5 ? pct : null;
 }
