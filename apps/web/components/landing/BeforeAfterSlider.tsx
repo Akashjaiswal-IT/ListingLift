@@ -12,6 +12,10 @@ interface BeforeAfterSliderProps {
   beforeSubtitle?: string;
   afterSubtitle?: string;
   className?: string;
+  /** Overrides the viewer's shape (default: square, 4:3 on small tablets). */
+  aspectClassName?: string;
+  /** CSS object-position for the BEFORE photo, e.g. "50% 35%" to keep a tall photo's subject in frame. */
+  beforeObjectPosition?: string;
 }
 
 export function BeforeAfterSlider({
@@ -22,6 +26,8 @@ export function BeforeAfterSlider({
   beforeSubtitle = "Casual photo on bed",
   afterSubtitle = "Upright Studio Lighting",
   className = "",
+  aspectClassName = "aspect-square sm:aspect-[4/3] lg:aspect-square",
+  beforeObjectPosition,
 }: BeforeAfterSliderProps) {
   const [sliderPos, setSliderPos] = useState(50);
   const [isDragging, setIsDragging] = useState(false);
@@ -84,7 +90,7 @@ export function BeforeAfterSlider({
         aria-valuemax={100}
         aria-label="Image comparison slider"
         tabIndex={0}
-        className="relative aspect-square sm:aspect-[4/3] lg:aspect-square w-full rounded-2xl overflow-hidden select-none cursor-ew-resize border-2 border-stone-800 bg-stone-950 shadow-2xl focus:outline-hidden focus:ring-2 focus:ring-primary/60 group"
+        className={`relative ${aspectClassName} w-full rounded-2xl overflow-hidden select-none cursor-ew-resize border-2 border-stone-800 bg-stone-950 shadow-2xl focus:outline-hidden focus:ring-2 focus:ring-primary/60 group`}
       >
         {/* AFTER IMAGE (Base Layer: Studio) */}
         <div className="absolute inset-0 w-full h-full bg-stone-900">
@@ -109,6 +115,7 @@ export function BeforeAfterSlider({
             loading="lazy"
             decoding="async"
             className="w-full h-full object-cover filter brightness-90 contrast-95"
+            style={beforeObjectPosition ? { objectPosition: beforeObjectPosition } : undefined}
             draggable={false}
           />
         </div>

@@ -3,6 +3,7 @@ import {
   calculateGenerationCredits,
   calculateProQualitySurcharge,
   RE_EDIT_CREDIT_COST,
+  packOutcome,
 } from "./pricing";
 
 /**
@@ -78,4 +79,16 @@ describe("category pricing", () => {
       expect(calculateGenerationCredits(row.type, row.photos, "pro", row.category)).toBe(row.proCredits);
     });
   }
+});
+
+describe("packOutcome (landing pricing line)", () => {
+  it("₹499 / 15 credits = 2 full kits or 7 quick photos", () => {
+    expect(packOutcome(15)).toEqual({ kits: 2, quick: 7 });
+  });
+
+  it("counts only whole results", () => {
+    expect(packOutcome(40)).toEqual({ kits: 5, quick: 20 });
+    expect(packOutcome(100)).toEqual({ kits: 14, quick: 50 });
+    expect(packOutcome(1)).toEqual({ kits: 0, quick: 0 });
+  });
 });

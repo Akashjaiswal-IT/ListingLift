@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
-import Link from "next/link";
-import { ArrowRight, Check, ImagePlus } from "lucide-react";
-import { Button } from "~/components/ui/button";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useUser } from "@clerk/nextjs";
+import { toast } from "sonner";
+import { Check, ImagePlus, Loader2 } from "lucide-react";
+import { startPhotoHandoff, handoffInvalidMessage } from "~/lib/photo-handoff";
+import { FreeNote, PrimaryCta, SampleCta, TrustStrip } from "../LandingCta";
 import { HERO_COPY, HERO_IMAGES, HERO_STEPS, pick } from "./hero-content";
 import {
   HeroTile,
@@ -56,6 +59,49 @@ export function AnimatedHero({ isHi }: { isHi: boolean }) {
 
   const t = (c: { en: string; hi: string }) => pick(c, isHi);
 
+  // The studio card is a REAL drop target: a photo picked here is kept on this device and the
+  // visitor continues to the generator with it (through sign-up when signed out).
+  const router = useRouter();
+  const { isSignedIn } = useUser();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file || preparing) return;
+    setPreparing(true);
+    try {
+      const res = await startPhotoHandoff(file, "hero", isSignedIn);
+      if (!res.ok) {
+        toast.error(handoffInvalidMessage(isHi));
+        return;
+      }
+      router.push(res.href);
+    } finally {
+      setPreparing(false);
+    }
+  };
+  const openPicker = () => {
+    if (preparing) return;
+    if (inputRef.current) inputRef.current.value = "";
+    inputRef.current?.click();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openPicker();
+    }
+  };
+  const onDragOver = (e: DragEvent) => {
+    e.preventDefault();
+    setDragOver(true);
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    void handleFile(e.dataTransfer.files?.[0]);
+  };
+
   return (
     <section
       ref={rootRef}
@@ -98,26 +144,40 @@ export function AnimatedHero({ isHi }: { isHi: boolean }) {
         <p className="mx-auto mt-4 max-w-md text-[15px] leading-relaxed text-muted-foreground sm:text-base lg:mt-5 lg:max-w-lg lg:text-lg">
           {t(HERO_COPY.subhead)}
         </p>
-        <div className="mt-7 flex items-center justify-center gap-3">
-          <Link href="/app/generate">
-            <Button
-              size="lg"
-              className="h-12 gap-2 rounded-full bg-primary px-6 text-sm font-bold text-white shadow-lg shadow-primary/25 hover:bg-primary/90"
-            >
-              {t(HERO_COPY.ctaPrimary)}
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </Link>
-          <Link href="/pricing">
-            <Button size="lg" variant="outline" className="h-12 rounded-full bg-card px-6 text-sm font-semibold">
-              {t(HERO_COPY.ctaSecondary)}
-            </Button>
-          </Link>
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <PrimaryCta isHi={isHi} position="hero" />
+          <SampleCta isHi={isHi} position="hero" />
         </div>
+        <FreeNote isHi={isHi} className="mt-3" />
 
-        {/* Studio card (decorative demo of the upload → kit flow) */}
-        <div aria-hidden="true" className="relative z-10 mx-auto mt-9 rounded-[1.6rem] border border-border/70 bg-card/60 p-2 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.35)] backdrop-blur-sm lg:mt-10 lg:p-2.5">
-          <div className="relative flex items-stretch gap-4 overflow-hidden rounded-[1.15rem] bg-card p-4 text-left lg:p-5">
+        {/* Studio card: the animation (upload -> kit) plays inside, and the whole card is a real
+            drop target / file picker for the visitor's own photo. */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={t(HERO_COPY.dropHint)}
+          aria-busy={preparing}
+          onClick={openPicker}
+          onKeyDown={onKeyDown}
+          onDragOver={onDragOver}
+          onDragEnter={onDragOver}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDrop}
+          className={`group relative z-10 mx-auto mt-8 cursor-pointer rounded-[1.6rem] border bg-card/60 p-2 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.35)] backdrop-blur-sm transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 lg:mt-9 lg:p-2.5 ${
+            dragOver ? "border-primary ring-2 ring-primary/40" : "border-border/70 hover:border-primary/50"
+          }`}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*,.heic,.heif"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => void handleFile(e.target.files?.[0])}
+          />
+          <div aria-hidden="true" className="relative flex items-stretch gap-4 overflow-hidden rounded-[1.15rem] bg-card p-4 text-left lg:p-5">
             <div className="min-w-0 flex-1">
               {/* Title line: idle ↔ active */}
               <div className="relative h-6 text-[15px] font-semibold lg:text-base">
@@ -190,7 +250,17 @@ export function AnimatedHero({ isHi }: { isHi: boolean }) {
               style={{ transform: "scaleX(0)" }}
             />
           </div>
+          <p className="flex items-center justify-center gap-2 px-3 pb-1.5 pt-2.5 text-sm font-semibold text-primary">
+            {preparing ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            )}
+            {t(preparing ? HERO_COPY.preparing : HERO_COPY.dropHint)}
+          </p>
         </div>
+
+        <TrustStrip isHi={isHi} className="mt-5" />
 
         {/* Desktop: wide listing + SEO panel under the card, cropped by the hero's bottom edge */}
         <div aria-hidden="true" className="relative z-0 mt-8 hidden h-[340px] lg:block">

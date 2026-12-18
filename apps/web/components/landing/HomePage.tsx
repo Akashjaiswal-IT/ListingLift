@@ -1,11 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
   Copy,
-  Download,
   MessageCircle,
   ShoppingBag,
   Check,
@@ -17,23 +16,23 @@ import { Button } from "~/components/ui/button";
 import { Badge } from "~/components/ui/badge";
 import { useLanguage } from "~/providers/LanguageContext";
 import { toast } from "sonner";
-import { BeforeAfterSlider } from "~/components/landing/BeforeAfterSlider";
 import { AnimatedHero } from "~/components/landing/hero/AnimatedHero";
-import { HERO_COPY, pick } from "~/components/landing/hero/hero-content";
-import { CustomTopup } from "~/components/pricing/CustomTopup";
+import { SeeItWorks } from "~/components/landing/SeeItWorks";
+import { CategoryGallery } from "~/components/landing/CategoryGallery";
+import { FreeNote, PrimaryCta, SampleCta } from "~/components/landing/LandingCta";
+import { StickyMobileCta } from "~/components/landing/StickyMobileCta";
 import { PackCard } from "~/components/pricing/PackCard";
-import { PricingFaq } from "~/components/pricing/PricingFaq";
-import { HowItWorks } from "~/components/landing/HowItWorks";
-import { ExamplesGallery } from "~/components/landing/ExamplesGallery";
-import { LANDING_PACKS } from "~/lib/credit-packs";
+import { LANDING_PACKS, formatPackPrice } from "~/lib/credit-packs";
+import { packOutcome } from "~/lib/pricing";
 import { copyToClipboard } from "~/lib/clipboard";
+import { parseWhatsAppMarkup } from "~/lib/whatsapp-markup";
 
 type KitTab = "whatsapp" | "meesho" | "instagram";
 const KIT_TABS: KitTab[] = ["whatsapp", "meesho", "instagram"];
 
 // Demo copy for the "Your Listing Kit" tabs: the owner's real trolley-bag listing
 // (card image + generated copy). Same product and prices (₹1,599 / ₹2,999) on every tab.
-// The discount is 46.7%, which normalizePricing rounds to 47%.
+// The discount is 46.7%, which every surface rounds DOWN to 46% (wholeDiscountPercent), same as the card.
 const KIT_DEMO_IMAGE = "/images/demo-trolley-card.webp";
 const KIT_DEMO_ALT = {
   en: "WhatsApp card made by Peshkar AI: dark green American Tourister fabric trolley bag, ₹1,599",
@@ -44,8 +43,8 @@ const KIT_DEMO = {
     cardLabel: { en: "WhatsApp Card", hi: "व्हाट्सएप कार्ड" },
     copyLabel: { en: "WhatsApp Caption", hi: "व्हाट्सएप कैप्शन" },
     caption: {
-      en: "Trolley Bag with smooth 4 wheels and telescopic handle\nEasy to carry and durable fabric design\nFront zip pocket for essentials\nPerfect for travel and daily use\n💰 *Price:* ₹1,599 ~₹2,999~ (47% OFF)",
-      hi: "स्मूद 4 पहियों और टेलीस्कोपिक हैंडल वाला ट्रॉली बैग\nले जाने में आसान, मज़बूत फ़ैब्रिक डिज़ाइन\nज़रूरी सामान के लिए आगे ज़िप वाली पॉकेट\nसफ़र और रोज़ के इस्तेमाल के लिए बढ़िया\n💰 *कीमत:* ₹1,599 ~₹2,999~ (47% छूट)",
+      en: "Trolley Bag with smooth 4 wheels and telescopic handle\nEasy to carry and durable fabric design\nFront zip pocket for essentials\nPerfect for travel and daily use\n💰 *Price:* ₹1,599 ~₹2,999~ (46% OFF)",
+      hi: "स्मूद 4 पहियों और टेलीस्कोपिक हैंडल वाला ट्रॉली बैग\nले जाने में आसान, मज़बूत फ़ैब्रिक डिज़ाइन\nज़रूरी सामान के लिए आगे ज़िप वाली पॉकेट\nसफ़र और रोज़ के इस्तेमाल के लिए बढ़िया\n💰 *कीमत:* ₹1,599 ~₹2,999~ (46% छूट)",
     },
   },
   meesho: {
@@ -129,6 +128,10 @@ export function HomePage() {
   const { t, language } = useLanguage();
   const isHi = language === "hi";
   const [activeTab, setActiveTab] = useState<KitTab>("whatsapp");
+  const finalCtaRef = useRef<HTMLElement>(null);
+  // "₹499 = 2 full listing kits or 7 quick photos", computed from the real prices.
+  const entryPack = LANDING_PACKS[0];
+  const entryOutcome = packOutcome(entryPack.credits);
   const [copied, setCopied] = useState(false);
 
   const handleCopyCaption = async () => {
@@ -150,33 +153,11 @@ export function HomePage() {
         <AnimatedHero isHi={isHi} />
       </div>
 
-      {/* See the difference: before / after slider */}
-      <section className="container mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-16">
-        <div className="mx-auto max-w-xl space-y-6 text-center">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-black font-serif tracking-tight">
-              {pick(HERO_COPY.differenceTitle, isHi)}
-            </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-              {pick(HERO_COPY.differenceSubtitle, isHi)}
-            </p>
-          </div>
-          <BeforeAfterSlider
-            beforeImage="/images/hero-before.webp"
-            afterImage="/images/hero-after.webp"
-            beforeLabel={t.hero.originalPhoto}
-            afterLabel={t.hero.aiStudioRevamp}
-            beforeSubtitle={isHi ? "बिस्तर पर सामान्य फ़ोन फ़ोटो" : "Casual photo on bed"}
-            afterSubtitle={isHi ? "सीधा स्टूडियो ट्रांसफ़ॉर्मेशन" : "Upright Studio Lighting"}
-          />
-        </div>
-      </section>
+      {/* See it + How it works: capped before/after by category, three steps, primary CTA */}
+      <SeeItWorks isHi={isHi} />
 
-      {/* How it works: three real steps, real app-made images, working sample CTA */}
-      <HowItWorks isHi={isHi} />
-
-      {/* ================= SECTION 2: 2. YOUR LISTING KIT (Ref Image 3) ================= */}
-      <section className="container mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-16 space-y-8 border-t border-border/40">
+      {/* Your Listing Kit: one compact tabbed panel */}
+      <section className="container mx-auto max-w-6xl px-4 sm:px-6 py-12 sm:py-16 space-y-6 border-t border-border/40">
         <div>
           <h2 className="text-2xl sm:text-3xl font-black font-serif tracking-tight">
             {t.sections.step2Title}
@@ -252,7 +233,7 @@ export function HomePage() {
                       <div className="flex-1 flex flex-col rounded-xl overflow-hidden bg-white border border-stone-200 p-4 space-y-3 text-stone-900">
                         {/* The real 9:16 card already shows the title and price, so it is
                             shown whole (never cropped) instead of repeating them below. */}
-                        <div className="mx-auto w-full max-w-[280px] aspect-[9/16] overflow-hidden rounded-lg bg-stone-50">
+                        <div className="mx-auto h-[340px] aspect-[9/16] overflow-hidden rounded-lg bg-stone-50">
                           <img
                             src={KIT_DEMO_IMAGE}
                             alt={KIT_DEMO_ALT[isHi ? "hi" : "en"]}
@@ -263,16 +244,17 @@ export function HomePage() {
                             className="h-full w-full object-contain"
                           />
                         </div>
-                        <Button size="sm" className="w-full mt-auto bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-xs h-8">
+                        {/* Part of the mock WhatsApp card, not a real button. */}
+                        <div aria-hidden="true" className="w-full mt-auto flex h-8 items-center justify-center rounded-md bg-[#25D366] text-white font-bold text-xs">
                           <MessageCircle className="h-3.5 w-3.5 mr-1" />
                           {t.sections.messageToOrder}
-                        </Button>
+                        </div>
                       </div>
                     )}
 
                     {tab === "meesho" && (
                       <div className="flex-1 flex flex-col rounded-xl overflow-hidden bg-white border border-stone-200 p-4 space-y-3 text-stone-900">
-                        <div className="mx-auto w-full max-w-[280px] aspect-[9/16] overflow-hidden rounded-lg bg-stone-50">
+                        <div className="mx-auto h-[270px] aspect-[9/16] overflow-hidden rounded-lg bg-stone-50">
                           <img
                             src={KIT_DEMO_IMAGE}
                             alt={KIT_DEMO_ALT[isHi ? "hi" : "en"]}
@@ -288,18 +270,17 @@ export function HomePage() {
                           <div className="flex items-baseline gap-2 mt-1">
                             <span className="text-sm font-black text-stone-900">₹1,599</span>
                             <span className="text-[10px] text-stone-400 line-through">₹2,999</span>
-                            <span className="text-[10px] font-bold text-success">47% {isHi ? "छूट" : "off"}</span>
+                            <span className="text-[10px] font-bold text-success">46% {isHi ? "छूट" : "off"}</span>
                           </div>
                           <span className="text-[10px] text-stone-600 font-medium block mt-1">
                             {KIT_DEMO.meesho.delivery[isHi ? "hi" : "en"]}
                           </span>
                         </div>
-                        <Button asChild size="sm" className="w-full mt-auto bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs h-8">
-                          <Link href="/app/generate">
-                            <ShoppingBag className="h-3.5 w-3.5 mr-1" />
-                            {KIT_DEMO.meesho.cta[isHi ? "hi" : "en"]}
-                          </Link>
-                        </Button>
+                        {/* Part of the mock Meesho listing, not a real button. */}
+                        <div aria-hidden="true" className="w-full mt-auto flex h-8 items-center justify-center rounded-md bg-stone-900 text-white font-bold text-xs">
+                          <ShoppingBag className="h-3.5 w-3.5 mr-1" />
+                          {KIT_DEMO.meesho.cta[isHi ? "hi" : "en"]}
+                        </div>
                       </div>
                     )}
 
@@ -313,7 +294,7 @@ export function HomePage() {
                           </div>
                           <span className="text-xs font-bold">{KIT_DEMO.instagram.handle}</span>
                         </div>
-                        <div className="mx-auto w-full max-w-[280px] aspect-[9/16] bg-stone-50">
+                        <div className="mx-auto h-[340px] aspect-[9/16] bg-stone-50">
                           <img
                             src={KIT_DEMO_IMAGE}
                             alt={KIT_DEMO_ALT[isHi ? "hi" : "en"]}
@@ -375,8 +356,20 @@ export function HomePage() {
                     </div>
 
                     {tab === "whatsapp" && (
-                      <div className="flex-1 p-4 rounded-xl bg-muted/40 border border-border/60 text-xs font-mono whitespace-pre-wrap leading-relaxed">
-                        {KIT_DEMO.whatsapp.caption[lang]}
+                      <div className="flex-1 p-4 rounded-xl bg-muted/40 border border-border/60 text-xs whitespace-pre-wrap leading-relaxed">
+                        {/* Shown as WhatsApp shows it (bold price, struck MRP); Copy keeps the raw markers. */}
+                        {parseWhatsAppMarkup(KIT_DEMO.whatsapp.caption[lang]).map((seg, i) => (
+                          <span
+                            key={i}
+                            className={[
+                              seg.bold ? "font-bold" : "",
+                              seg.strike ? "line-through text-muted-foreground" : "",
+                              seg.italic ? "italic" : "",
+                            ].join(" ").trim() || undefined}
+                          >
+                            {seg.text}
+                          </span>
+                        ))}
                       </div>
                     )}
 
@@ -416,7 +409,7 @@ export function HomePage() {
           </div>
 
           {/* Right: AI Product Details & Download Entire Kit */}
-          <div className="h-full flex flex-col p-6 rounded-2xl bg-[#161311] text-[#FAF7F2] border border-stone-800 space-y-5 shadow-md">
+          <div className="h-full flex flex-col p-5 rounded-2xl bg-[#161311] text-[#FAF7F2] border border-stone-800 space-y-3.5 shadow-md">
             <span className="text-xs font-bold uppercase tracking-wider text-stone-400 block">
               {t.sections.aiProductDetails}
             </span>
@@ -453,18 +446,18 @@ export function HomePage() {
               </ul>
             </div>
 
-            <Link href="/app/generate" className="block mt-auto pt-2">
-              <Button className="w-full h-11 bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs rounded-xl shadow-md gap-2">
-                <Download className="h-4 w-4" />
-                {t.sections.downloadEntireKit}
-              </Button>
-            </Link>
+            <div className="mt-auto pt-2">
+              <PrimaryCta isHi={isHi} position="listing_kit" className="w-full" />
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ================= SECTION 3: UNIVERSAL CREDIT PRICING (Matches Pricing Page) ================= */}
-      <section className="container mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-16 space-y-12 border-t border-border/40">
+      {/* Full kits by category: the seller's phone photos next to everything Peshkar made */}
+      <CategoryGallery isHi={isHi} />
+
+      {/* Pricing summary: outcomes first, the four packs, everything else on /pricing */}
+      <section className="container mx-auto max-w-7xl px-4 sm:px-6 py-12 sm:py-16 space-y-8 border-t border-border/40">
         <div className="text-center max-w-2xl mx-auto space-y-3">
           <Badge className="bg-primary/10 text-primary border-primary/20 font-bold px-3.5 py-1 text-xs uppercase tracking-wider">
             {t.pricingPage.badge}
@@ -473,6 +466,11 @@ export function HomePage() {
             {t.pricingPage.title}{" "}
             <span className="text-primary italic">{t.pricingPage.titleAccent}</span>
           </h2>
+          <p className="text-sm sm:text-base font-semibold text-foreground">
+            {isHi
+              ? `${formatPackPrice(entryPack)} = ${entryOutcome.kits} पूरी लिस्टिंग किट या ${entryOutcome.quick} क्विक फ़ोटो`
+              : `${formatPackPrice(entryPack)} = ${entryOutcome.kits} full listing kits or ${entryOutcome.quick} quick photos`}
+          </p>
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
             {t.pricingPage.subtitle}
           </p>
@@ -485,17 +483,28 @@ export function HomePage() {
           ))}
         </div>
 
-        {/* Custom credit pack: same component as the pricing page */}
-        <CustomTopup />
+        <p className="text-center">
+          <Link href="/pricing" className="text-sm font-bold text-primary underline-offset-4 hover:underline">
+            {isHi ? "सभी विकल्प देखें — अपनी पसंद के क्रेडिट और सवाल-जवाब →" : "See all options — custom credit amount and FAQs →"}
+          </Link>
+        </p>
+      </section>
 
-        {/* Pricing FAQs: same component as the pricing page */}
-        <div className="pt-4">
-          <PricingFaq headingLevel="h3" />
+      {/* Final call to action */}
+      <section ref={finalCtaRef} className="border-t border-border/40 bg-primary/5">
+        <div className="container mx-auto max-w-3xl px-4 py-12 text-center space-y-4 sm:py-16">
+          <h2 className="font-serif text-2xl font-black tracking-tight sm:text-3xl">
+            {isHi ? "आपकी अगली लिस्टिंग, कुछ ही मिनटों में" : "Your next listing, ready in minutes"}
+          </h2>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <PrimaryCta isHi={isHi} position="final" />
+            <SampleCta isHi={isHi} position="final" />
+          </div>
+          <FreeNote isHi={isHi} />
         </div>
       </section>
 
-      {/* Real before/after examples (replaces the old mock "product history") */}
-      <ExamplesGallery isHi={isHi} />
+      <StickyMobileCta isHi={isHi} hideWhenVisible={finalCtaRef} />
     </div>
   );
 }

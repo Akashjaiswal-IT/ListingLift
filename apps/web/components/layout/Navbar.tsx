@@ -11,6 +11,8 @@ import { trpc } from "~/trpc/client";
 import { useLanguage } from "~/providers/LanguageContext";
 import { useTheme } from "next-themes";
 import { IrisMark } from "~/components/brand/PeshkarLogo";
+import { appLink } from "~/lib/auth-links";
+import { HERO_COPY, pick } from "~/components/landing/hero/hero-content";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -42,13 +44,19 @@ export function Navbar() {
     }
   }, [creditQuery.data?.balance, setBalance]);
 
+  // App pages (dashboard, products, credits) only make sense with an account: signed-out visitors
+  // see just the public pages, so the header doesn't lead them into a login wall.
   const navLinks = [
     { href: "/", label: t.nav.home },
-    { href: "/app/dashboard", label: t.nav.dashboard },
-    { href: "/app/history", label: t.nav.myProducts },
+    { href: "/app/dashboard", label: t.nav.dashboard, appOnly: true },
+    { href: "/app/history", label: t.nav.myProducts, appOnly: true },
     { href: "/pricing", label: t.nav.pricing },
-    { href: "/app/credits", label: t.nav.credits },
-  ];
+    { href: "/app/credits", label: t.nav.credits, appOnly: true },
+  ].filter((link) => isSignedIn || !link.appOnly);
+  // New visitors go through sign-up and land in the generator; signed-in sellers go straight there.
+  const startHref = appLink("/app/generate", isSignedIn);
+  // Signed-out visitors see the same primary CTA wording as the landing page.
+  const startLabel = isSignedIn ? t.nav.startRevamping : pick(HERO_COPY.ctaPrimary, isHi);
 
   const isActive = (href: string) =>
     pathname === href || (href !== "/" && !!pathname?.startsWith(`${href}/`)) ||
@@ -227,9 +235,9 @@ export function Navbar() {
             size="sm"
             className="hidden md:inline-flex h-9 px-4 font-bold rounded-xl shadow-sm text-xs gap-1.5"
           >
-            <Link href="/app/generate">
+            <Link href={startHref}>
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.nav.startRevamping}
+              {startLabel}
             </Link>
           </Button>
 
@@ -306,8 +314,8 @@ export function Navbar() {
 
           <div className="pt-3 border-t border-border">
             <Button asChild className="w-full h-11 font-bold text-sm gap-2">
-              <Link href="/app/generate" onClick={() => setMobileMenuOpen(false)}>
-                <Sparkles className="h-4 w-4" aria-hidden="true" /> {t.nav.startRevamping}
+              <Link href={startHref} onClick={() => setMobileMenuOpen(false)}>
+                <Sparkles className="h-4 w-4" aria-hidden="true" /> {startLabel}
               </Link>
             </Button>
           </div>
