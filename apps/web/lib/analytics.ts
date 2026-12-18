@@ -10,7 +10,9 @@ export type AnalyticsEvent =
   | "listing_text_regenerated"
   | "checkout_opened"
   | "checkout_completed"
-  | "checkout_failed";
+  | "checkout_failed"
+  | "handoff_photo_selected"
+  | "handoff_photo_restored";
 
 /**
  * Type-safe analytics tracking helper for PostHog.

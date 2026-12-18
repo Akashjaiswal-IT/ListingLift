@@ -50,6 +50,8 @@ import { isNeverStarted } from "~/lib/generation-status";
 import { GenerationProgressCard } from "~/components/generate/GenerationProgressCard";
 import { compressImage, putWithProgress } from "~/lib/upload-image";
 import { normalizeImage, looksLikeImage } from "~/lib/normalize-image";
+import { takePendingPhoto } from "~/lib/pending-photo";
+import { MAX_UPLOAD_BYTES } from "~/lib/photo-handoff";
 import { InsufficientCreditsDialog } from "~/components/credits/InsufficientCreditsDialog";
 import { CategoryPicker, categoryLabel } from "~/components/generate/CategoryPicker";
 import { PhotoGuide } from "~/components/generate/PhotoGuide";
@@ -67,9 +69,8 @@ import {
   type ProductCategory,
 } from "~/lib/categories";
 
-// Matches the dropzone copy ("up to 10MB") so oversized photos are caught
-// before a slow mobile upload instead of failing afterwards.
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+// MAX_UPLOAD_BYTES matches the dropzone copy ("up to 10MB") so oversized photos are caught before
+// a slow mobile upload instead of failing afterwards; the photo hand-off uses the same limit.
 
 export default function GeneratePage() {
   const router = useRouter();
@@ -193,6 +194,9 @@ export default function GeneratePage() {
     } else if (!resumeId && searchParams.get("sample") === "1") {
       // "Try with a sample photo" links: preload the bundled sample.
       void handleUseSample();
+    } else if (!resumeId && searchParams.get("handoff") === "1") {
+      // A photo picked before sign-up (landing hero, photo checker): preload it from this device.
+      void handleRestoreHandoff();
     } else if (!resumeId) {
       // "Start with a category" links from the dashboard: /app/generate?category=clothing
       const fromUrl = searchParams.get("category");
@@ -305,6 +309,24 @@ export default function GeneratePage() {
     } catch {
       toast.error(isHi ? "सैंपल लोड करने में विफल" : "Couldn't load the sample photo");
     }
+  };
+
+  // Photo the seller picked before signing up (kept on this device by startPhotoHandoff). It was
+  // already checked and converted then, so it is selected exactly like the sample photo. Nothing is
+  // uploaded or charged until they press Generate.
+  const handleRestoreHandoff = async () => {
+    const pending = await takePendingPhoto();
+    if (!pending) {
+      toast.info(isHi ? "कृपया अपनी फ़ोटो दोबारा चुनें।" : "Please choose your photo again.");
+      return;
+    }
+    selectedFilesRef.current.forEach((it) => URL.revokeObjectURL(it.preview));
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setSelectedType("listing_product");
+    setCategory("general");
+    setSelectedFiles([{ file: pending.file, preview: URL.createObjectURL(pending.file) }]);
+    trackEvent("handoff_photo_restored", { source: pending.source, ageSeconds: pending.ageSeconds });
+    toast.success(isHi ? "आपकी फ़ोटो तैयार है — अब जनरेट करें!" : "Your photo is ready — continue to generate!");
   };
 
   // Upload to R2 and transition to Step 2
