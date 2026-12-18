@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -12,6 +12,11 @@ import {
   flatFieldStats,
   type WhiteShotResult,
 } from "../image/listing-export.service";
+
+// These tests do real sharp image work. Alone they finish well inside vitest's 5s default, but when
+// the whole monorepo runs in parallel (turbo) the CPU is shared and they time out. Give this file
+// (only) more headroom instead of raising the global timeout.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const PUBLIC = path.resolve(__dirname, "../../../apps/web/public");
 // "fixtures/..." = real Gemini outputs kept only for tests (no longer shown on the landing page).
