@@ -39,4 +39,17 @@ describe("payments.createOrder", () => {
     ).rejects.toThrow();
     expect(createOrder).not.toHaveBeenCalled();
   });
+
+  it("records the current legal policy version on the order", async () => {
+    await caller().createOrder({ packId: "standard", legalPolicyVersion: LEGAL_POLICY_VERSION });
+    expect(LEGAL_POLICY_VERSION).toBe("2026-12-18");
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ legalPolicyVersion: "2026-12-18" }));
+  });
+
+  it("asks a tab with the old policy version to refresh, without creating an order", async () => {
+    await expect(
+      caller().createOrder({ packId: "standard", legalPolicyVersion: "2026-10-24" }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message: expect.stringMatching(/refresh the page/) });
+    expect(createOrder).not.toHaveBeenCalled();
+  });
 });

@@ -61,7 +61,7 @@ function LegalPageContent({
         <h1 className="text-3xl font-black">{localize(title)}</h1>
       </div>
       <p className="text-xs text-muted-foreground">
-        {isHi ? "अंतिम अपडेट: 24 अक्टूबर 2026" : "Last updated: 24 October 2026"}
+        {isHi ? "अंतिम अपडेट: 18 दिसंबर 2026" : "Last updated: 18 December 2026"}
       </p>
       <PolicyLinks current={current} from={from} />
       <div className="prose space-y-4 text-sm leading-relaxed text-muted-foreground dark:prose-invert">

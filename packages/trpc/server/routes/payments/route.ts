@@ -31,7 +31,7 @@ export const paymentsRouter = router({
             "business_l",
           ]),
           topupQuantity: z.number().int().min(TOPUP_MIN_CREDITS).max(TOPUP_MAX_CREDITS).optional(),
-          legalPolicyVersion: z.literal(LEGAL_POLICY_VERSION),
+          legalPolicyVersion: z.string(),
         })
         .refine((v) => v.packId !== "topup" || v.topupQuantity !== undefined, {
           message: "Please choose how many credits to buy",
@@ -39,6 +39,14 @@ export const paymentsRouter = router({
         }),
     )
     .mutation(async ({ ctx, input }) => {
+      // A tab opened before the policies changed sends the old version: ask for a refresh so the
+      // buyer accepts the current policies (and we record that version on the payment).
+      if (input.legalPolicyVersion !== LEGAL_POLICY_VERSION) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Our policies were updated. Please refresh the page and try again.",
+        });
+      }
       await enforceRateLimit(ctx.user._id, "create_order", "checkout");
       try {
         return await createOrder({

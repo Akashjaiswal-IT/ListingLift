@@ -19,8 +19,8 @@ const sections: LegalSection[] = [
   {
     title: { en: "Processing and Sharing", hi: "प्रोसेसिंग और साझा करना" },
     body: {
-      en: "We use Cloudflare R2 for assets; OpenAI and Google Gemini for requested AI work; Clerk for authentication; Razorpay for payments; and PostHog for analytics. We do not sell your catalog images or personal information.",
-      hi: "हम एसेट्स के लिए Cloudflare R2, आपके अनुरोधित AI कार्य के लिए OpenAI और Google Gemini, प्रमाणीकरण के लिए Clerk, भुगतान के लिए Razorpay और एनालिटिक्स के लिए PostHog का उपयोग करते हैं। हम आपकी कैटलॉग इमेज या व्यक्तिगत जानकारी नहीं बेचते।",
+      en: "We use Cloudflare R2 for assets; OpenAI and Google Gemini for requested AI work; Clerk for authentication; Razorpay for payments; and PostHog for analytics. We do not sell your catalog images or personal information. Authorised Peshkar AI staff may view your uploaded photos and generated results only to provide support, investigate problems or misuse, and check quality.",
+      hi: "हम एसेट्स के लिए Cloudflare R2, आपके अनुरोधित AI कार्य के लिए OpenAI और Google Gemini, प्रमाणीकरण के लिए Clerk, भुगतान के लिए Razorpay और एनालिटिक्स के लिए PostHog का उपयोग करते हैं। हम आपकी कैटलॉग इमेज या व्यक्तिगत जानकारी नहीं बेचते। Peshkar AI के अधिकृत कर्मचारी आपकी अपलोड की गई फोटो और बने हुए नतीजे केवल सहायता देने, समस्याओं या दुरुपयोग की जांच करने और गुणवत्ता जांचने के लिए देख सकते हैं।",
     },
   },
   {
