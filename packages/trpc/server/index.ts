@@ -10,6 +10,7 @@ import { downloadRouter } from "./routes/download/route";
 import { creditsRouter } from "./routes/credits/route";
 import { paymentsRouter } from "./routes/payments/route";
 import { adminRouter } from "./routes/admin/route";
+import { toolsRouter } from "./routes/tools/route";
 
 export const serverRouter = router({
   health: healthRouter,
@@ -22,6 +23,7 @@ export const serverRouter = router({
   credits: creditsRouter,
   payments: paymentsRouter,
   admin: adminRouter,
+  tools: toolsRouter,
 });
 
 export { createContext } from "./context";

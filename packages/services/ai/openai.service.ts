@@ -370,7 +370,21 @@ function openAiKeyMissing(apiKey: string | undefined): boolean {
  * AI-written copy, so a failure fails the listing (and refunds it) instead of delivering
  * template text. Template text only with AI_OFFLINE_FALLBACK in local development.
  */
-export async function generateListingText(params: GenerateTextParams): Promise<IAiGeneratedText> {
+/** Model used for paid listing copy (the generation kit). */
+export const LISTING_TEXT_MODEL = "gpt-4.1-mini";
+/**
+ * Cheapest, lightest OpenAI chat model with JSON mode, for the FREE listing copy writer. Same harness
+ * (prompts, JSON output, sanitizer, tracking) as paid copy - only the model differs. gpt-4.1-nano is
+ * retired (404 since late 2026) and the gpt-5 nano/mini models reject the harness's temperature
+ * setting, so gpt-4o-mini is the cheapest model that runs this harness unchanged. Swap here if needed.
+ */
+export const FREE_WRITER_MODEL = "gpt-4o-mini";
+
+export async function generateListingText(
+  params: GenerateTextParams,
+  options: { model?: string } = {}
+): Promise<IAiGeneratedText> {
+  const model = options.model ?? LISTING_TEXT_MODEL;
   const apiKey = process.env.OPENAI_API_KEY;
   if (openAiKeyMissing(apiKey)) {
     if (aiOfflineFallbackAllowed()) return generateFallbackListingText(params);
@@ -383,7 +397,7 @@ export async function generateListingText(params: GenerateTextParams): Promise<I
   try {
     const openai = getOpenAIClient();
     const response = await openai.chat.completions.create({
-      model: "gpt-4.1-mini",
+      model,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },
@@ -397,7 +411,7 @@ export async function generateListingText(params: GenerateTextParams): Promise<I
 
     trackAIGeneration({
       provider: "openai",
-      model: "gpt-4.1-mini",
+      model,
       input: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },
@@ -419,7 +433,7 @@ export async function generateListingText(params: GenerateTextParams): Promise<I
   } catch (error) {
     trackAIGeneration({
       provider: "openai",
-      model: "gpt-4.1-mini",
+      model,
       input: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userContent },

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { MARKETPLACES } from "~/lib/marketplace-image-rules";
 
 const siteUrl = "https://www.peshkarai.in";
 
@@ -14,6 +15,17 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 0.9,
     },
+    {
+      url: `${siteUrl}/tools`,
+      changeFrequency: "monthly",
+      priority: 0.8,
+    },
+    // Free marketplace photo checkers (public, no sign-in)
+    ...MARKETPLACES.map((m) => ({
+      url: `${siteUrl}/tools/${m.slug}`,
+      changeFrequency: "monthly" as const,
+      priority: 0.8,
+    })),
     {
       url: `${siteUrl}/terms`,
       changeFrequency: "yearly",

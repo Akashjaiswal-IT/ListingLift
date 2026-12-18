@@ -52,6 +52,8 @@ export function Navbar() {
     { href: "/app/history", label: t.nav.myProducts, appOnly: true },
     { href: "/pricing", label: t.nav.pricing },
     { href: "/app/credits", label: t.nav.credits, appOnly: true },
+    // Free photo checker + title writer: for everyone, signed in or not.
+    { href: "/tools", label: isHi ? "मुफ़्त टूल्स" : "Free tools" },
   ].filter((link) => isSignedIn || !link.appOnly);
   // New visitors go through sign-up and land in the generator; signed-in sellers go straight there.
   const startHref = appLink("/app/generate", isSignedIn);
@@ -61,7 +63,9 @@ export function Navbar() {
   const isActive = (href: string) =>
     pathname === href || (href !== "/" && !!pathname?.startsWith(`${href}/`)) ||
     // a listing / re-edit page belongs to "My Products"
-    (href === "/app/history" && (!!pathname?.startsWith("/app/listing/") || !!pathname?.startsWith("/app/re-edit/")));
+    (href === "/app/history" && (!!pathname?.startsWith("/app/listing/") || !!pathname?.startsWith("/app/re-edit/"))) ||
+    // the free writer lives under /app but belongs to "Free tools"
+    (href === "/tools" && !!pathname?.startsWith("/app/tools/"));
 
   const handleTriggerTour = () => {
     if (typeof window !== "undefined") {

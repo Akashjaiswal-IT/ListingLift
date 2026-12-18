@@ -55,6 +55,11 @@ export function Footer() {
                   {language === "hi" ? "क्रेडिट पैक्स व प्राइसिंग" : "Credit Packs & Pricing"}
                 </Link>
               </li>
+              <li>
+                <Link href="/tools" className="hover:text-white transition-colors">
+                  {language === "hi" ? "मुफ़्त सेलर टूल्स" : "Free Seller Tools"}
+                </Link>
+              </li>
             </ul>
           </div>
 

@@ -18,6 +18,7 @@ export * from "./queue/asset-jobs.service";
 export * from "./download/bundle.service";
 export * from "./export/excel-export.service";
 export * from "./rate-limit.service";
+export * from "./usage-quota.service";
 export * from "./referral.service";
 export * from "./payment-capture.service";
 export * from "./charges.service";

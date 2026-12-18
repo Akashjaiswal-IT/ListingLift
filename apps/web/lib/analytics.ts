@@ -14,7 +14,12 @@ export type AnalyticsEvent =
   | "handoff_photo_selected"
   | "handoff_photo_restored"
   | "landing_cta_clicked"
-  | "landing_category_selected";
+  | "landing_category_selected"
+  | "tool_checker_run"
+  | "tool_checker_download"
+  | "tool_fix_clicked"
+  | "tool_writer_generated"
+  | "tool_writer_limit_hit";
 
 /**
  * Type-safe analytics tracking helper for PostHog.
